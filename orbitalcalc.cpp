@@ -1,4 +1,5 @@
 #include "orbitalcalc.h"
+#include <QtMath>
 #include <algorithm>
 #include <cmath>
 #include <limits>

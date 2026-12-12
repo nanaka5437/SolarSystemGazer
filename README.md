@@ -92,8 +92,8 @@ python tools/subset_font.py path/to/NotoSansJP.ttf
 | プラットフォーム | 動作確認済み環境 |
 |---|---|
 | Windows 10 / 11（64 bit） | Qt 6.8 + MinGW 64bit |
-| Linux x86\_64 | Ubuntu 24.04 / Qt 6.4 以降 |
-| Linux ARM64 | Ubuntu 24.04 ARM / Qt 6.4 以降 |
+| Linux x86\_64 | Ubuntu 24.04 / Qt 6.5 以降 |
+| Linux ARM64 | Ubuntu 24.04 ARM / Qt 6.5 以降 |
 
 ---
 
@@ -101,7 +101,7 @@ python tools/subset_font.py path/to/NotoSansJP.ttf
 
 ### 必要なもの
 - Qt **6.5 以降**（6.8 以降を推奨）
-- CMake 3.20 以降
+- CMake 3.22 以降
 
 ### Windows（Qt インストーラー + MinGW）
 
