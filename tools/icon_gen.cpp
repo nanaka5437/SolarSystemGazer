@@ -11,6 +11,7 @@
 #include <QBuffer>
 #include <QDataStream>
 #include <QFile>
+#include <QStringList>
 
 // ---- ICO ファイルを書き出す ----
 // sizes に指定したピクセルサイズで各画像を PNG として埋め込む
@@ -18,17 +19,18 @@ static bool writeIco(const QString &path, const QList<int> &sizes)
 {
     // 各サイズの PNG データを生成
     QList<QByteArray> pngList;
+    pngList.reserve(sizes.size());
     for (int sz : sizes) {
         QImage img = drawPlanetIcon(sz);
         QByteArray ba;
         QBuffer buf(&ba);
-        buf.open(QIODevice::WriteOnly);
-        img.save(&buf, "PNG");
+        if (!buf.open(QIODevice::WriteOnly) || !img.save(&buf, "PNG") || ba.isEmpty())
+            return false;
         pngList.append(ba);
     }
 
     QFile f(path);
-    if (!f.open(QIODevice::WriteOnly)) return false;
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) return false;
     QDataStream ds(&f);
     ds.setByteOrder(QDataStream::LittleEndian);
 
@@ -44,35 +46,39 @@ static bool writeIco(const QString &path, const QList<int> &sizes)
     const int headerSize = 6 + dirSize;
 
     // --- ICONDIRENTRY × count ---
-    int offset = headerSize;
+    quint32 offset = static_cast<quint32>(headerSize);
     for (int i = 0; i < count; ++i) {
         int sz = sizes[i];
         quint8 w = (sz >= 256) ? 0 : static_cast<quint8>(sz);
         quint8 h = (sz >= 256) ? 0 : static_cast<quint8>(sz);
-        ds << w;                        // width  (0 = 256)
-        ds << h;                        // height (0 = 256)
-        ds << quint8(0);                // colorCount
-        ds << quint8(0);                // reserved
-        ds << quint16(1);               // planes
-        ds << quint16(32);              // bitCount
+        ds << w;                          // width  (0 = 256)
+        ds << h;                          // height (0 = 256)
+        ds << quint8(0);                  // colorCount
+        ds << quint8(0);                  // reserved
+        ds << quint16(1);                 // planes
+        ds << quint16(32);                // bitCount
         ds << quint32(pngList[i].size()); // sizeInBytes
-        ds << quint32(offset);          // imageOffset
-        offset += pngList[i].size();
+        ds << offset;                     // imageOffset
+        offset += static_cast<quint32>(pngList[i].size());
     }
+    if (ds.status() != QDataStream::Ok) return false;
 
     // --- 画像データ ---
-    for (const auto &png : pngList)
-        f.write(png);
+    for (const auto &png : pngList) {
+        if (f.write(png) != png.size()) return false;
+    }
 
+    if (!f.flush() || f.error() != QFileDevice::NoError) return false;
     f.close();
-    return true;
+    return f.error() == QFileDevice::NoError;
 }
 
 int main(int argc, char *argv[])
 {
     QCoreApplication app(argc, argv);
 
-    QString outPath = (argc >= 2) ? argv[1] : "app_icon.ico";
+    const QStringList args = QCoreApplication::arguments();
+    const QString outPath = (args.size() >= 2) ? args[1] : QStringLiteral("app_icon.ico");
 
     const QList<int> sizes = { 16, 32, 48, 256 };
     if (writeIco(outPath, sizes)) {

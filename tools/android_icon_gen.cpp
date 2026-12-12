@@ -5,12 +5,14 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QString>
+#include <QStringList>
 #include <QList>
 
 int main(int argc, char *argv[])
 {
     QCoreApplication app(argc, argv);
-    const QString resDir = (argc >= 2) ? QString::fromLocal8Bit(argv[1]) : QStringLiteral("android/res");
+    const QStringList args = QCoreApplication::arguments();
+    const QString resDir = (args.size() >= 2) ? args[1] : QStringLiteral("android/res");
 
     struct Density { const char *name; int size; };
     const QList<Density> densities = {
@@ -23,7 +25,10 @@ int main(int argc, char *argv[])
 
     for (const auto &d : densities) {
         const QString dir = QStringLiteral("%1/mipmap-%2").arg(resDir, QString::fromLatin1(d.name));
-        QDir().mkpath(dir);
+        if (!QDir().mkpath(dir)) {
+            qCritical("Failed to create directory: %s", qPrintable(dir));
+            return 1;
+        }
         const QImage img = drawPlanetIcon(d.size);
         const bool ok1 = img.save(dir + "/ic_launcher.png", "PNG");
         const bool ok2 = img.save(dir + "/ic_launcher_round.png", "PNG");

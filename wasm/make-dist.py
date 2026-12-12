@@ -11,6 +11,7 @@ served stale, and it always points at assets that match it.
 """
 
 import hashlib
+import re
 import sys
 from pathlib import Path
 
@@ -31,7 +32,18 @@ def main(build_dir: str, out_dir: str) -> int:
         print(f"error: missing build output: {', '.join(missing)}", file=sys.stderr)
         return 1
 
+    if out.exists() and not out.is_dir():
+        print(f"error: output path is not a directory: {out}", file=sys.stderr)
+        return 1
     out.mkdir(parents=True, exist_ok=True)
+
+    # remove only stale artefacts this script generated earlier; never touch
+    # anything else in out_dir (it may be a user-chosen, non-empty directory)
+    stale = re.compile(rf"^(?:{re.escape(APP)}\.[0-9a-f]{{8}}\.(?:wasm|js)"
+                       rf"|qtloader\.[0-9a-f]{{8}}\.js|index\.html)$")
+    for f in out.iterdir():
+        if f.is_file() and stale.match(f.name):
+            f.unlink()
 
     # ── wasm ───────────────────────────────────────────────────────────────
     wasm = (build / f"{APP}.wasm").read_bytes()
@@ -40,13 +52,15 @@ def main(build_dir: str, out_dir: str) -> int:
 
     # ── emscripten glue: it loads the wasm by name, so patch before hashing ─
     js = (build / f"{APP}.js").read_text(encoding="utf-8")
-    if f'"{APP}.wasm"' not in js:
+    wasm_pattern = re.compile(rf'(["\']){re.escape(APP)}\.wasm\1')
+    js, wasm_count = wasm_pattern.subn(rf"\1{wasm_name}\1", js)
+    if wasm_count == 0:
         print(f"error: {APP}.js does not reference {APP}.wasm as expected",
               file=sys.stderr)
         return 1
-    js = js.replace(f'"{APP}.wasm"', f'"{wasm_name}"')
-    js_name = f"{APP}.{digest(js.encode('utf-8'))}.js"
-    (out / js_name).write_text(js, encoding="utf-8")
+    js_bytes = js.encode("utf-8")
+    js_name = f"{APP}.{digest(js_bytes)}.js"
+    (out / js_name).write_bytes(js_bytes)
 
     # ── Qt loader ──────────────────────────────────────────────────────────
     loader = (build / "qtloader.js").read_bytes()
@@ -55,12 +69,19 @@ def main(build_dir: str, out_dir: str) -> int:
 
     # ── page shell ─────────────────────────────────────────────────────────
     html = (build / "index.html").read_text(encoding="utf-8")
-    html = html.replace(f'src="{APP}.js"', f'src="{js_name}"')
-    html = html.replace('src="qtloader.js"', f'src="{loader_name}"')
-    (out / "index.html").write_text(html, encoding="utf-8")
+    js_tag_pat = re.compile(rf'(src=["\']){re.escape(APP)}\.js(["\'])')
+    loader_tag_pat = re.compile(r'(src=["\'])qtloader\.js(["\'])')
+    html, js_tag_count = js_tag_pat.subn(rf"\1{js_name}\2", html)
+    html, loader_tag_count = loader_tag_pat.subn(rf"\1{loader_name}\2", html)
+    if js_tag_count == 0 or loader_tag_count == 0:
+        print("error: index.html did not contain expected script tags",
+              file=sys.stderr)
+        return 1
+    (out / "index.html").write_bytes(html.encode("utf-8"))
 
     for f in sorted(out.iterdir()):
-        print(f"{f.stat().st_size / 1024:10.1f} KiB  {f.name}")
+        if f.is_file():
+            print(f"{f.stat().st_size / 1024:10.1f} KiB  {f.name}")
     return 0
 
 
