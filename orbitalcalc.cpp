@@ -1,11 +1,16 @@
 #include "orbitalcalc.h"
+#include <algorithm>
 #include <cmath>
+#include <limits>
 
-static constexpr double DEG2RAD = M_PI / 180.0;
+static constexpr double kPi     = 3.14159265358979323846;
+static constexpr double DEG2RAD = kPi / 180.0;
 
 // ユリウス日への変換
 double dateTimeToJD(const QDateTime &dt)
 {
+    if (!dt.isValid())
+        return std::numeric_limits<double>::quiet_NaN();
     // QDateTimeのmsSinceEpoch (Unix epoch = JD 2440587.5) を利用
     qint64 ms = dt.toMSecsSinceEpoch();
     return ms / 86400000.0 + 2440587.5;
@@ -19,10 +24,17 @@ double currentJD()
 // ニュートン法でケプラー方程式を解く
 double solveKepler(double M_rad, double e)
 {
-    // 初期値
-    double E = M_rad;
+    if (!std::isfinite(M_rad) || !std::isfinite(e))
+        return 0.0;
+    // 楕円軌道範囲 [0, 1) にクランプしてゼロ除算・NaNを防止
+    e = std::clamp(e, 0.0, 1.0 - 1e-12);
+
+    // 高離心率時の収束安定化のため初期値を選択
+    double E = (e > 0.8) ? kPi : M_rad;
     for (int i = 0; i < 100; ++i) {
-        double dE = (M_rad - E + e * std::sin(E)) / (1.0 - e * std::cos(E));
+        const double denom = 1.0 - e * std::cos(E);
+        if (std::abs(denom) < 1e-15) break;
+        const double dE = (M_rad - E + e * std::sin(E)) / denom;
         E += dE;
         if (std::abs(dE) < 1e-12) break;
     }
@@ -41,12 +53,15 @@ static double normalizeDeg(double deg)
 // 太陽中心黄道座標を計算
 QVector3D calcHelioEcliptic(const OrbitalElements &elem, double jd)
 {
+    if (!std::isfinite(jd))
+        return QVector3D(0.0f, 0.0f, 0.0f);
+
     // J2000.0 からのユリウス世紀数
     const double T = (jd - 2451545.0) / 36525.0;
 
-    // 軌道要素を時刻に応じて補間
-    const double a     = elem.a0     + elem.da     * T;
-    const double e     = elem.e0     + elem.de     * T;
+    // 軌道要素を時刻に応じて補間（離心率・軌道長半径の異常値をクランプ）
+    const double a     = std::max(1e-6, elem.a0 + elem.da * T);
+    const double e     = std::clamp(elem.e0 + elem.de * T, 0.0, 1.0 - 1e-12);
     const double I     = elem.I0     + elem.dI     * T;
     const double L     = elem.L0     + elem.dL     * T;
     const double wbar  = elem.wbar0  + elem.dwbar  * T;
@@ -64,7 +79,7 @@ QVector3D calcHelioEcliptic(const OrbitalElements &elem, double jd)
 
     // 軌道面内座標
     const double xOrb = a * (std::cos(E) - e);
-    const double yOrb = a * std::sqrt(1.0 - e * e) * std::sin(E);
+    const double yOrb = a * std::sqrt(std::max(0.0, 1.0 - e * e)) * std::sin(E);
 
     // 黄道座標系への回転
     // R_z(-Ω) * R_x(-I) * R_z(-ω) の逆を適用
