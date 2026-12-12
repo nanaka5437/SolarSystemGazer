@@ -465,11 +465,15 @@ ApplicationWindow {
         onTriggered: {
             var secs  = root.speedSecs[speedCombo.currentIndex]
             var newMs = solarView.dateTime.getTime() + secs * 1000
+            var wrapped = false
             if (newMs > root.maxDateMs) {
                 var range = root.maxDateMs - root.minDateMs
                 newMs = root.minDateMs + ((newMs - root.minDateMs) % range)
+                wrapped = true
             }
             solarView.dateTime = (new Date(newMs))
+            if (wrapped)
+                solarView.setTrailActive(true)
         }
     }
 
@@ -562,7 +566,10 @@ ApplicationWindow {
             var mi = minuteTumbler.currentIndex
             var ms = clampDateMs(Date.UTC(y, mo, da, hh, mi))
             solarView.dateTime = (new Date(ms))
-            solarView.clearTrails()
+            if (playBtn.playing)
+                solarView.setTrailActive(true)
+            else
+                solarView.clearTrails()
         }
     }
 
@@ -734,7 +741,10 @@ ApplicationWindow {
                 if (optCenterSun)
                     solarView.centerBody = -1
                 solarView.dateTime = (new Date(ms))
-                solarView.clearTrails()
+                if (playBtn.playing)
+                    solarView.setTrailActive(true)
+                else
+                    solarView.clearTrails()
                 if (optEnableDwarf && isDwarf)
                     solarView.showDwarfPlanets = true
                 if (optAutoView) {

@@ -246,9 +246,11 @@ void MainWindow::buildUi()
 void MainWindow::onDateTimeChanged()
 {
     if (m_playbackActive) return;          // 再生中の自動更新は無視
-    if (!m_timer->isActive())              // 停止中のみ軌跡をリセット
-        m_solarWidget->clearTrails();
     m_solarWidget->setDateTime(m_dtEdit->dateTime());
+    if (m_timer->isActive())
+        m_solarWidget->setTrailActive(true);  // 再生中の手動/イベントジャンプ時は軌跡起点をリセット
+    else
+        m_solarWidget->clearTrails();
 
     // イベントリストが開いていれば 500ms デバウンス後に再計算
     // ただしダブルクリック起因の変更は抑制（選択行を維持するため）
@@ -306,15 +308,19 @@ void MainWindow::onAutoUpdate()
     // 範囲末尾を超えたら先頭にループ
     const QDateTime &minDt = m_dtEdit->minimumDateTime();
     const QDateTime &maxDt = m_dtEdit->maximumDateTime();
+    bool wrapped = false;
     if (dt > maxDt) {
         const qint64 range   = minDt.secsTo(maxDt);
         const qint64 elapsed = minDt.secsTo(dt);
         dt = minDt.addSecs(elapsed % range);
+        wrapped = true;
     }
     m_playbackActive = true;
     m_dtEdit->setDateTime(dt);
     m_playbackActive = false;
     m_solarWidget->setDateTime(dt);
+    if (wrapped)
+        m_solarWidget->setTrailActive(true);
 }
 
 void MainWindow::onCenterChanged(int)
@@ -646,18 +652,23 @@ void MainWindow::loadSettings()
         }
     }
 
-    // カメラ（centerBody の自動 camDist より後に設定して上書き）
-    m_solarWidget->setCamera(
-        s.value("camLon",  30.0).toDouble(),
-        s.value("camLat",  30.0).toDouble());
-    m_solarWidget->setCameraDistance(s.value("camDist", 50.0).toDouble());
-
-    // 表示設定
+    // 表示設定（SunBack が camLat を上書きしないよう dirLock をカメラ復元より先に適用）
     m_solarWidget->setShowLabels(s.value("showLabels", true).toBool());
     m_solarWidget->setShowDwarfPlanets(s.value("showDwarfPlanets", false).toBool());
     m_solarWidget->setShowSatellites(s.value("showSatellites", false).toBool());
-    m_solarWidget->setDirLock(static_cast<SolarWidget::DirLock>(
-        s.value("dirLock", 0).toInt()));
+    const int dirLockRaw = s.value("dirLock", 0).toInt();
+    const int dirLockVal = (dirLockRaw >= 0 && dirLockRaw <= 2) ? dirLockRaw : 0;
+    m_solarWidget->setDirLock(static_cast<SolarWidget::DirLock>(dirLockVal));
+
+    // カメラ（centerBody / dirLock より後に設定し、有限値チェック付きで復元）
+    double savedLon  = s.value("camLon",  30.0).toDouble();
+    double savedLat  = s.value("camLat",  30.0).toDouble();
+    double savedDist = s.value("camDist", 50.0).toDouble();
+    if (!std::isfinite(savedLon))  savedLon  = 30.0;
+    if (!std::isfinite(savedLat))  savedLat  = 30.0;
+    if (!std::isfinite(savedDist)) savedDist = 50.0;
+    m_solarWidget->setCamera(savedLon, savedLat);
+    m_solarWidget->setCameraDistance(savedDist);
 #ifndef Q_OS_WASM
     const QByteArray geo = s.value("geometry").toByteArray();
     if (!geo.isEmpty()) restoreGeometry(geo);

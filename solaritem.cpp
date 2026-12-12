@@ -44,10 +44,24 @@ void SolarItem::setCenterBody(int idx)
         m_camDist      = 50.0;
         m_centerOffset = {};
     }
-    clearTrails();
+    if (m_trailActive)
+        m_trailStartJD = dateTimeToJD(m_dateTime);
+    bool selCleared = false;
+    const int satOff = getPlanets().size() + getDwarfPlanets().size();
+    if (m_selectedPlanet >= satOff) {
+        const auto &sats = getSatellites();
+        const int siIdx = m_selectedPlanet - satOff;
+        if (siIdx < 0 || siIdx >= sats.size() ||
+            !((sats[siIdx].parentIdx == 2 && m_camDist < 3.0) ||
+              (sats[siIdx].parentIdx != 2 && m_centerBody == sats[siIdx].parentIdx))) {
+            m_selectedPlanet = -1;
+            selCleared = true;
+        }
+    }
     update();
     emit centerBodyChanged();
     emit cameraChanged();
+    if (selCleared) emit selectedPlanetChanged();
 }
 
 void SolarItem::setCamera(double lon, double lat)
@@ -61,8 +75,19 @@ void SolarItem::setCamera(double lon, double lat)
 void SolarItem::setCameraDistance(double dist)
 {
     m_camDist = qBound(0.001, dist, 200.0);
+    bool selCleared = false;
+    const int satOff = getPlanets().size() + getDwarfPlanets().size();
+    if (m_selectedPlanet >= satOff) {
+        const auto &sats = getSatellites();
+        const int siIdx = m_selectedPlanet - satOff;
+        if (siIdx >= 0 && siIdx < sats.size() && sats[siIdx].parentIdx == 2 && m_camDist >= 3.0) {
+            m_selectedPlanet = -1;
+            selCleared = true;
+        }
+    }
     update();
     emit cameraChanged();
+    if (selCleared) emit selectedPlanetChanged();
 }
 
 void SolarItem::setShowLabels(bool show)
@@ -134,9 +159,7 @@ void SolarItem::rotateDelta(double dx, double dy)
 void SolarItem::pinchZoom(double scaleDelta)
 {
     if (scaleDelta > 0.01)
-        m_camDist = qBound(0.001, m_camDist / scaleDelta, 200.0);
-    update();
-    emit cameraChanged();
+        setCameraDistance(m_camDist / scaleDelta);
 }
 
 void SolarItem::tap(double x, double y)
