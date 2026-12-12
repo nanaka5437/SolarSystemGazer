@@ -3,7 +3,8 @@
 #include <QString>
 
 enum class EventType {
-    Conjunction,            // 合（外惑星）/ 外合（内惑星）
+    Conjunction,            // 合（外惑星・準惑星）
+    SuperiorConjunction,    // 外合（内惑星のみ）
     Opposition,             // 衝
     InferiorConjunction,    // 内合（内惑星のみ）
     GreatestElongEast,      // 東方最大離角（内惑星のみ）
