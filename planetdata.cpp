@@ -7,17 +7,11 @@
 // 各フィールド順: a0, e0, I0, L0, wbar0, Omega0,
 //                da, de, dI, dL,  dwbar, dOmega
 
-static QVector<PlanetInfo>    s_planets;
-static QVector<PlanetInfo>    s_dwarfPlanets;
-static QVector<SatelliteInfo> s_satellites;
-
 const QVector<PlanetInfo> &getPlanets()
 {
-    if (!s_planets.isEmpty()) return s_planets;
-
     // 物理データ出典: NASA Planetary Fact Sheet
     // 衛星数は 2023-2024 年確定値
-    s_planets = {
+    static const QVector<PlanetInfo> s_planets = {
         {
             "水星", "Mercury",
             QColor(180, 180, 160), 3.0,
@@ -105,17 +99,15 @@ const QVector<PlanetInfo> &getPlanets()
 
 const QVector<PlanetInfo> &getDwarfPlanets()
 {
-    if (!s_dwarfPlanets.isEmpty()) return s_dwarfPlanets;
-
-    // 軌道要素は J2000.0 基準の近似値
-    // 冥王星のみ NASA JPL Table 1 準拠、他は MPC/Horizons からの近似値
-    s_dwarfPlanets = {
+    // 軌道要素は J2000.0 (JD 2451545.0) 基準の近似値
+    // 冥王星は NASA JPL Table 1 準拠、他は JPL Horizons J2000.0 準拠
+    static const QVector<PlanetInfo> s_dwarfPlanets = {
         {
             "ケレス", "Ceres",
             QColor(155, 155, 145), 2.0,
             {
-                2.76916515,  0.07600903, 10.58688,  248.59,  152.60,  80.306,
-                0.0,         0.0,        -0.04,     7820.4,   0.17,   -0.30
+                2.76750,     0.07850,    10.5880,   160.60,  153.90,  80.330,
+                0.0,         0.0,        -0.04,     7819.2,   0.17,   -0.30
             },
              939.0,  2.16,   0.3781,  0
         },
@@ -132,7 +124,7 @@ const QVector<PlanetInfo> &getDwarfPlanets()
             "ハウメア", "Haumea",
             QColor(195, 155, 130), 1.8,
             {
-                43.218, 0.1948, 28.213, 205.2,  2.51, 121.99,
+                43.218, 0.1948, 28.213, 193.0,  2.51, 121.99,
                 0.0,    0.0,    0.0,    126.7,   0.0,    0.0
             },
             1632.0,  1.88,   0.163,   2
@@ -141,7 +133,7 @@ const QVector<PlanetInfo> &getDwarfPlanets()
             "マケマケ", "Makemake",
             QColor(185, 130, 105), 1.8,
             {
-                45.791, 0.1562, 28.960, 149.8, 14.20,  79.36,
+                45.791, 0.1562, 28.960, 155.8, 14.20,  79.36,
                 0.0,    0.0,    0.0,    116.2,  0.0,    0.0
             },
             1430.0,  1.70,   0.9511,  1
@@ -150,7 +142,7 @@ const QVector<PlanetInfo> &getDwarfPlanets()
             "エリス", "Eris",
             QColor(220, 215, 200), 2.0,
             {
-                67.78, 0.4337, 44.040,  32.6, 187.59,  35.95,
+                67.78, 0.4337, 44.040,  21.3, 187.59,  35.95,
                 0.0,   0.0,    0.0,     64.6,   0.0,    0.0
             },
             2326.0,  2.52,  15.786,   1
@@ -162,12 +154,10 @@ const QVector<PlanetInfo> &getDwarfPlanets()
 
 const QVector<SatelliteInfo> &getSatellites()
 {
-    if (!s_satellites.isEmpty()) return s_satellites;
-
     // 軌道要素は親惑星中心座標 (J2000.0 近似値)
     // dL は平均運動 [度/ユリウス世紀] = 360 / 公転日数 * 36525
     // 月のみ NASA/USNO 標準値準拠、他は JPL/MPC 近似値
-    s_satellites = {
+    static const QVector<SatelliteInfo> s_satellites = {
         // ── 地球の月 (parentIdx=2) ──────────────────────────────────────
         {
             {"月", "Moon", QColor(200,200,195), 1.5,
@@ -206,10 +196,11 @@ const QVector<SatelliteInfo> &getSatellites()
             4
         },
         // ── 土星のタイタン (parentIdx=5) ──────────────────────────────────
+        // 土星赤道面（poleEcl = {0.085, 0.462, 0.882}）に一致する黄道傾斜角・昇交点黄経
         {
             {"タイタン", "Titan", QColor(210,160,80), 1.2,
-             {0.008168, 0.029, 27.0, 167.0, 0.0, 0.0,
-              0.0,      0.0,   0.0,  824700.0, 0.0, 0.0},
+             {0.008168, 0.029, 28.04, 167.0, 0.0, 169.58,
+              0.0,      0.0,   0.0,   824700.0, 0.0, 0.0},
              5150.0, 1.88, 15.945, 0},
             5
         },
