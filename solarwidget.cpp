@@ -1,4 +1,5 @@
 #include "solarwidget.h"
+#include "rotation_arrow.h"
 #include "planetdata.h"
 #include "orbitalcalc.h"
 
@@ -545,8 +546,20 @@ void SolarWidget::drawInfoPanel(QPainter &p, int idx, double jd) const
     row("自転周期", fmtRot(planet.rotationDays));
     row("衛星数",   planet.moonCount == 0 ? "なし"
                                           : QString("%1 個").arg(planet.moonCount));
-    if (planet.rotationDays != 0.0)
-        row("自転方向", planet.rotationDays < 0.0 ? "↻ 逆行" : "↺ 順行");
+    if (planet.rotationDays != 0.0) {
+        // ↺/↻ は WASM 同梱フォント等にグリフが無いため矢印は図形で描く
+        const bool retro = planet.rotationDays < 0.0;
+        const QFont rowFont = derivedFont(font(), 9);
+        const QFontMetricsF fm(rowFont);
+        const double r  = fm.ascent() * 0.42;
+        const QPointF c(PX + 125 + r + 1.0, y - fm.ascent() * 0.38);
+        p.setFont(rowFont);
+        p.setPen(QColor(130,145,175)); p.drawText(PX+12, y, "自転方向");
+        drawRotationArrow(p, c, r, retro, QColor(215,230,255));
+        p.setPen(QColor(215,230,255));
+        p.drawText(QPointF(c.x() + r + 6.0, y), retro ? "逆行" : "順行");
+        y += 20;
+    }
 }
 
 // ============================================================
