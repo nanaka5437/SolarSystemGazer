@@ -213,7 +213,20 @@ jobs:
             exit 1
           fi
           tag="${GITHUB_REF_NAME}"
-          if [[ "$tag" =~ ^v([0-9]+)\.([0-9]+)(\.([0-9]+))? ]]; then
+          if [[ "$tag" =~ ^v([0-9]{8})([a-z])?$ ]]; then
+            # 日付タグ vYYYYMMDD[a-z]: versionCode = YYYYMMDD*100 + 英字番号(なし=0, a=1, b=2 …)
+            date="${BASH_REMATCH[1]}"
+            suffix="${BASH_REMATCH[2]}"
+            suffix_num=0
+            if [ -n "$suffix" ]; then
+              suffix_num=$(( $(printf '%d' "'$suffix") - 96 ))
+            fi
+            ver_name="${tag#v}"
+            ver_code=$((10#$date * 100 + suffix_num))
+            echo "name=${ver_name}" >> "$GITHUB_OUTPUT"
+            echo "code=${ver_code}" >> "$GITHUB_OUTPUT"
+            echo "Derived Android versionName=${ver_name}, versionCode=${ver_code}"
+          elif [[ "$tag" =~ ^v([0-9]+)\.([0-9]+)(\.([0-9]+))? ]]; then
             major="${BASH_REMATCH[1]}"
             minor="${BASH_REMATCH[2]}"
             patch="${BASH_REMATCH[4]:-0}"
@@ -223,7 +236,7 @@ jobs:
             echo "code=${ver_code}" >> "$GITHUB_OUTPUT"
             echo "Derived Android versionName=${ver_name}, versionCode=${ver_code}"
           else
-            echo "::error::Tag '${tag}' does not match vMAJOR.MINOR[.PATCH]"
+            echo "::error::Tag '${tag}' does not match vYYYYMMDD[a-z] or vMAJOR.MINOR[.PATCH]"
             exit 1
           fi
 
