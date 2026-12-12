@@ -74,7 +74,14 @@ jobs:
           cmake --build build --parallel 4
 
       - name: Extract app icon (PNG)
-        run: icotool -x -w 256 build/app_icon.ico -o icon.png
+        run: |
+          # ICO 内の 256px 画像は幅が 0 で記録されるため -w 256 では一致しない。
+          # 全画像を取り出して最大のもの（256px）を選ぶ（無ければ失敗させる）
+          mkdir -p ico-extract
+          icotool -x build/app_icon.ico -o ico-extract/
+          src=$(ls -S ico-extract/*.png | head -1)
+          test -n "$src"
+          cp "$src" icon.png
 
       - name: Prepare AppDir
         run: |
@@ -143,7 +150,14 @@ jobs:
           cmake --build build --parallel 4
 
       - name: Extract app icon (PNG)
-        run: icotool -x -w 256 build/app_icon.ico -o icon.png
+        run: |
+          # ICO 内の 256px 画像は幅が 0 で記録されるため -w 256 では一致しない。
+          # 全画像を取り出して最大のもの（256px）を選ぶ（無ければ失敗させる）
+          mkdir -p ico-extract
+          icotool -x build/app_icon.ico -o ico-extract/
+          src=$(ls -S ico-extract/*.png | head -1)
+          test -n "$src"
+          cp "$src" icon.png
 
       - name: Prepare AppDir
         run: |
