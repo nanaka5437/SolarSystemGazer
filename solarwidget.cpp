@@ -17,6 +17,14 @@
 static constexpr double DEG2RAD   = M_PI / 180.0;
 static constexpr int    SATURN_IDX = 5;
 
+static QFont derivedFont(const QFont &base, int pt, QFont::Weight weight = QFont::Normal)
+{
+    QFont f = base;
+    f.setPointSize(pt);
+    f.setWeight(weight);
+    return f;
+}
+
 // ============================================================
 //  コンストラクタ
 // ============================================================
@@ -25,7 +33,11 @@ SolarWidget::SolarWidget(QWidget *parent)
     , m_camLon(30.0), m_camLat(30.0), m_camDist(50.0)
     , m_dateTime(QDateTime::currentDateTimeUtc())
 {
+#ifdef Q_OS_WASM
+    setMinimumSize(200, 200);
+#else
     setMinimumSize(600, 600);
+#endif
     setMouseTracking(true);
     QPalette pal = palette();
     pal.setColor(QPalette::Window, Qt::black);
@@ -357,7 +369,7 @@ void SolarWidget::drawPlanet(QPainter &p, int idx, double jd, bool showLabel) co
 
     if (showLabel) {
         p.setPen(planet.color.lighter(190));
-        p.setFont(QFont("Arial", 9));
+        p.setFont(derivedFont(font(), 9));
         p.drawText(QPointF(sc.x()+r+3, sc.y()+4), planet.name);
     }
 }
@@ -423,7 +435,7 @@ void SolarWidget::drawRotationAxis(QPainter &p, int idx, double jd) const
 
     // 「N」ラベル
     p.setPen(axCol);
-    p.setFont(QFont("Arial", 7, QFont::Bold));
+    p.setFont(derivedFont(font(), 7, QFont::Bold));
     p.drawText(northPt + QPointF(4, -2), "N");
 
 }
@@ -467,7 +479,7 @@ void SolarWidget::drawInfoPanel(QPainter &p, int idx, double jd) const
     p.setPen(QPen(planet.color.lighter(140), 1.5));
     p.drawRoundedRect(QRectF(PX,PY,PW,PH), 7, 7);
 
-    p.setFont(QFont("Arial", 10, QFont::Bold));
+    p.setFont(derivedFont(font(), 10, QFont::Bold));
     p.setPen(planet.color.lighter(170));
     p.drawText(QRectF(PX+10,PY+8,PW-20,22),
                Qt::AlignLeft|Qt::AlignVCenter,
@@ -478,7 +490,7 @@ void SolarWidget::drawInfoPanel(QPainter &p, int idx, double jd) const
 
     int y = PY+48;
     auto row = [&](const QString &label, const QString &val) {
-        p.setFont(QFont("Arial", 9));
+        p.setFont(derivedFont(font(), 9));
         p.setPen(QColor(130,145,175)); p.drawText(PX+12, y, label);
         p.setPen(QColor(215,230,255)); p.drawText(PX+125, y, val);
         const_cast<int&>(y) += 20;
@@ -657,7 +669,7 @@ void SolarWidget::paintEvent(QPaintEvent *)
     QVector<bool> showDwarfLabel(dwarfs.size(), false);
     QVector<bool> showSatLabel;
     if (m_showLabels) {
-        QFontMetrics fm(QFont("Arial", 9));
+        QFontMetrics fm(derivedFont(font(), 9));
         QVector<QRectF> usedRects;
 
         auto tryAddLabel = [&](const QVector3D &sp, float r,
@@ -793,7 +805,7 @@ void SolarWidget::paintEvent(QPaintEvent *)
             }
             if (showDwarfLabel[i]) {
                 p.setPen(dwarfs[i].color.lighter(190));
-                p.setFont(QFont("Arial", 9));
+                p.setFont(derivedFont(font(), 9));
                 p.drawText(QPointF(sc.x()+r+3, sc.y()+4), dwarfs[i].name);
             }
             break;
@@ -819,7 +831,7 @@ void SolarWidget::paintEvent(QPaintEvent *)
             }
             if (showSatLabel.value(i, false)) {
                 p.setPen(sats[i].info.color.lighter(190));
-                p.setFont(QFont("Arial", 9));
+                p.setFont(derivedFont(font(), 9));
                 p.drawText(QPointF(sc.x()+r+3, sc.y()+4), sats[i].info.name);
             }
             break;
@@ -836,7 +848,7 @@ void SolarWidget::paintEvent(QPaintEvent *)
 
     // 7. ステータステキスト
     p.setPen(QColor(150,155,165));
-    p.setFont(QFont("Arial", 9));
+    p.setFont(derivedFont(font(), 9));
     p.drawText(8, 18, m_dateTime.toString("yyyy-MM-dd  hh:mm  UTC"));
     const QString centerName = (m_centerBody < 0)
         ? "太陽" : getPlanets()[m_centerBody].name;
@@ -877,7 +889,7 @@ void SolarWidget::paintEvent(QPaintEvent *)
         p.drawLine(bx + (int)barPx, by - 4, bx + (int)barPx, by + 4);
 
         // 0.1 AU 未満は万km 表示（衛星距離スケール）
-        p.setFont(QFont("Arial", 8));
+        p.setFont(derivedFont(font(), 8));
         p.setPen(QColor(150, 155, 165));
         QString scaleLabel;
         if (scaleAU >= 1.0) {
@@ -937,7 +949,12 @@ void SolarWidget::mouseReleaseEvent(QMouseEvent *e)
 
 void SolarWidget::wheelEvent(QWheelEvent *e)
 {
-    double f = (e->angleDelta().y() > 0) ? 0.85 : 1.0/0.85;
+    const int dy = e->angleDelta().y();
+    if (dy == 0) {
+        e->ignore();
+        return;
+    }
+    const double f = (dy > 0) ? 0.85 : 1.0/0.85;
     setCameraDistance(m_camDist * f);
 }
 

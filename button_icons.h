@@ -16,12 +16,20 @@ static inline QColor col() { return QColor("#cccccc"); }
 template<typename DrawFn>
 static inline QIcon make(int sz, DrawFn fn)
 {
-    QPixmap pix(sz, sz);
-    pix.fill(Qt::transparent);
-    QPainter p(&pix);
-    p.setRenderHint(QPainter::Antialiasing);
-    fn(p, sz);
-    return QIcon(pix);
+    QIcon icon;
+    for (int dpr : {1, 2}) {
+        QPixmap pix(sz * dpr, sz * dpr);
+        pix.setDevicePixelRatio(dpr);
+        pix.fill(Qt::transparent);
+        {
+            QPainter p(&pix);
+            p.setRenderHint(QPainter::Antialiasing);
+            fn(p, sz);
+            p.end();
+        }
+        icon.addPixmap(pix);
+    }
+    return icon;
 }
 
 // ▶ 再生
