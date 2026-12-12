@@ -58,7 +58,18 @@ void SolarWidget::setCenterBody(int idx)
         m_camDist      = 50.0;
         m_centerOffset = {};
     }
-    clearTrails();
+    if (m_trailActive)
+        m_trailStartJD = dateTimeToJD(m_dateTime);
+    const int satOff = getPlanets().size() + getDwarfPlanets().size();
+    if (m_selectedPlanet >= satOff) {
+        const auto &sats = getSatellites();
+        const int si = m_selectedPlanet - satOff;
+        if (si < 0 || si >= sats.size() ||
+            !((sats[si].parentIdx == 2 && m_camDist < 3.0) ||
+              (sats[si].parentIdx != 2 && m_centerBody == sats[si].parentIdx))) {
+            m_selectedPlanet = -1;
+        }
+    }
     update();
 }
 
@@ -75,6 +86,13 @@ void SolarWidget::setCamera(double lon, double lat)
 void SolarWidget::setCameraDistance(double dist)
 {
     m_camDist = qBound(0.001, dist, 200.0);
+    const int satOff = getPlanets().size() + getDwarfPlanets().size();
+    if (m_selectedPlanet >= satOff) {
+        const auto &sats = getSatellites();
+        const int si = m_selectedPlanet - satOff;
+        if (si >= 0 && si < sats.size() && sats[si].parentIdx == 2 && m_camDist >= 3.0)
+            m_selectedPlanet = -1;
+    }
     update();
 }
 
@@ -926,8 +944,7 @@ void SolarWidget::mouseReleaseEvent(QMouseEvent *e)
 void SolarWidget::wheelEvent(QWheelEvent *e)
 {
     double f = (e->angleDelta().y() > 0) ? 0.85 : 1.0/0.85;
-    m_camDist = qBound(0.001, m_camDist * f, 200.0);
-    update();
+    setCameraDistance(m_camDist * f);
 }
 
 void SolarWidget::contextMenuEvent(QContextMenuEvent *e)
