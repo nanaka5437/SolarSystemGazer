@@ -458,7 +458,7 @@ void MainWindow::onShowEvents()
     actVLayout->setSpacing(4);
 
     // 1行目: 既存の動作チェックボックス（狭い画面でも折り返せるよう FlowLayout を使用）
-    auto *actRow1 = new FlowLayout(nullptr, 0, 12, 4);
+    auto *actRow1 = new FlowLayout(nullptr, 0, 12);
     auto *centerSunCb = new QCheckBox("中心を太陽に戻す", actGroup);
     centerSunCb->setChecked(true);
     auto *zoomCb = new QCheckBox("ズームを自動調整", actGroup);
