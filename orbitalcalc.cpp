@@ -1,4 +1,5 @@
 #include "orbitalcalc.h"
+#include <QtMath>
 #include <cmath>
 
 static constexpr double DEG2RAD = M_PI / 180.0;

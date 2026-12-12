@@ -1,6 +1,7 @@
 #pragma once
 #include <QImage>
 #include <QPainter>
+#include <QtMath>
 #include <cmath>
 
 // アプリアイコンの1サイズ分を描画して返す（appicon.h / icon_gen.cpp 共用）

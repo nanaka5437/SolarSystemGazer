@@ -21,37 +21,33 @@ if(NOT ANDROID AND NOT EMSCRIPTEN)
     target_link_libraries(icon_gen PRIVATE Qt6::Core Qt6::Gui)
 
     # Android ランチャーアイコン (mipmap PNG) 生成ツール（手動実行）
-    add_executable(android_icon_gen tools/android_icon_gen.cpp icon_draw.h)
+    add_executable(android_icon_gen EXCLUDE_FROM_ALL tools/android_icon_gen.cpp icon_draw.h)
     target_link_libraries(android_icon_gen PRIVATE Qt6::Core Qt6::Gui)
+
+    if(MSVC)
+        target_compile_definitions(icon_gen PRIVATE _USE_MATH_DEFINES)
+        target_compile_definitions(android_icon_gen PRIVATE _USE_MATH_DEFINES)
+    endif()
 
     set(ICON_ICO "${CMAKE_CURRENT_BINARY_DIR}/app_icon.ico")
 
     if(WIN32)
-        find_program(QT_QMAKE qmake6 qmake REQUIRED)
-        get_filename_component(QT_BIN_DIR "${QT_QMAKE}" DIRECTORY)
-
         add_custom_command(
-            OUTPUT  ${ICON_ICO}
-            COMMAND ${CMAKE_COMMAND} -E env "PATH=${QT_BIN_DIR};$ENV{PATH}"
-                    $<TARGET_FILE:icon_gen> ${ICON_ICO}
+            OUTPUT  "${ICON_ICO}"
+            COMMAND ${CMAKE_COMMAND} -E env "PATH=$<TARGET_FILE_DIR:Qt6::Core>;$ENV{PATH}"
+                    $<TARGET_FILE:icon_gen> "${ICON_ICO}"
             DEPENDS icon_gen
             COMMENT "Generating app_icon.ico"
         )
 
-        find_program(WINDRES windres REQUIRED)
         set(RC_FILE "${CMAKE_CURRENT_BINARY_DIR}/app.rc")
-        set(RC_OBJ  "${CMAKE_CURRENT_BINARY_DIR}/app_icon_rc.obj")
-
-        file(GENERATE OUTPUT ${RC_FILE}
+        file(GENERATE OUTPUT "${RC_FILE}"
             CONTENT "IDI_ICON1 ICON \"${ICON_ICO}\"\n")
-
-        add_custom_command(
-            OUTPUT  ${RC_OBJ}
-            COMMAND ${WINDRES} -i ${RC_FILE} -o ${RC_OBJ}
-            DEPENDS ${ICON_ICO} ${RC_FILE}
-            COMMENT "Compiling Windows resource (app_icon.ico -> .obj)"
+        set_source_files_properties("${RC_FILE}" PROPERTIES
+            GENERATED TRUE
+            OBJECT_DEPENDS "${ICON_ICO}"
         )
-        set(APP_EXTRA_SOURCES ${RC_OBJ})
+        set(APP_EXTRA_SOURCES "${RC_FILE}")
     else()
         add_custom_command(
             OUTPUT  ${ICON_ICO}
@@ -91,18 +87,20 @@ if(ANDROID)
     )
 
     target_link_libraries(SolarSystemGazer PRIVATE
-        Qt6::Core Qt6::Gui Qt6::Quick Qt6::QuickControls2
+        Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2
     )
 
-    # Android SDK バージョン（ローカルは新しめの既定値。CI の古い Qt 用に -D で上書き可能）
-    set(SSG_ANDROID_COMPILE_SDK "36"     CACHE STRING "Android compileSdk version")
-    set(SSG_ANDROID_BUILD_TOOLS "36.0.0" CACHE STRING "Android build-tools revision")
+    # Android SDK / バージョン設定（CI のタグ等から -D で上書き可能）
+    set(SSG_ANDROID_COMPILE_SDK  "36"                 CACHE STRING "Android compileSdk version")
+    set(SSG_ANDROID_BUILD_TOOLS  "36.0.0"             CACHE STRING "Android build-tools revision")
+    set(SSG_ANDROID_VERSION_NAME "${PROJECT_VERSION}" CACHE STRING "Android versionName")
+    set(SSG_ANDROID_VERSION_CODE "1"                  CACHE STRING "Android versionCode")
 
     set_target_properties(SolarSystemGazer PROPERTIES
         QT_ANDROID_PACKAGE_NAME              "net.nanamitm.solarsystemgazer"
         QT_ANDROID_APP_NAME                  "Solar System Gazer"
-        QT_ANDROID_VERSION_NAME              "${PROJECT_VERSION}"
-        QT_ANDROID_VERSION_CODE              1
+        QT_ANDROID_VERSION_NAME              "${SSG_ANDROID_VERSION_NAME}"
+        QT_ANDROID_VERSION_CODE              ${SSG_ANDROID_VERSION_CODE}
         QT_ANDROID_PACKAGE_SOURCE_DIR        "${CMAKE_CURRENT_SOURCE_DIR}/android"
         QT_ANDROID_MIN_SDK_VERSION           28
         QT_ANDROID_TARGET_SDK_VERSION        34
@@ -110,18 +108,7 @@ if(ANDROID)
         QT_ANDROID_SDK_BUILD_TOOLS_REVISION  ${SSG_ANDROID_BUILD_TOOLS}
     )
 
-    # Release ビルドの APK 署名。
-    # build_android_release.ps1 が QT_ANDROID_KEYSTORE_* 環境変数を設定して有効化する。
-    # 環境変数が無ければ未署名 Release としてビルドされる。
-    if(CMAKE_BUILD_TYPE STREQUAL "Release" AND DEFINED ENV{QT_ANDROID_KEYSTORE_PATH})
-        set_target_properties(SolarSystemGazer PROPERTIES
-            QT_ANDROID_SIGN_APK              TRUE
-            QT_ANDROID_KEYSTORE_PATH         $ENV{QT_ANDROID_KEYSTORE_PATH}
-            QT_ANDROID_KEYSTORE_ALIAS        $ENV{QT_ANDROID_KEYSTORE_ALIAS}
-            QT_ANDROID_KEYSTORE_STORE_PASS   $ENV{QT_ANDROID_KEYSTORE_STORE_PASS}
-            QT_ANDROID_KEYSTORE_KEY_PASS     $ENV{QT_ANDROID_KEYSTORE_KEY_PASS}
-        )
-    endif()
+    # Release APK の署名はビルド後に zipalign + apksigner（build_android_release.ps1 / release.yml）で統一
 
 else()
     # ----- Desktop (Qt Widgets) -----
@@ -155,6 +142,9 @@ else()
     target_link_libraries(SolarSystemGazer PRIVATE
         Qt6::Core Qt6::Gui Qt6::Widgets
     )
+    if(MSVC)
+        target_compile_definitions(SolarSystemGazer PRIVATE _USE_MATH_DEFINES)
+    endif()
 
     set_target_properties(SolarSystemGazer PROPERTIES
         WIN32_EXECUTABLE TRUE

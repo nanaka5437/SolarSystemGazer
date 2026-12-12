@@ -10,6 +10,7 @@
 #include <QMenu>
 #include <QFont>
 #include <QFontMetrics>
+#include <QtMath>
 #include <cmath>
 #include <algorithm>
 

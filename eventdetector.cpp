@@ -1,6 +1,7 @@
 #include "eventdetector.h"
 #include "planetdata.h"
 #include "orbitalcalc.h"
+#include <QtMath>
 #include <cmath>
 #include <algorithm>
 

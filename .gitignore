@@ -5,9 +5,11 @@
 build/
 build-android/
 build-android-release/
+build-wasm/
 
 # デプロイ済みバイナリ
 deploy/
+dist/
 
 # Android 署名 — 絶対にコミットしない
 android-signing.properties
