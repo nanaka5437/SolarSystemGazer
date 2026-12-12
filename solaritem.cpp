@@ -168,7 +168,8 @@ QVector3D SolarItem::project(const QVector3D &pos3d) const
     QVector3D local = pos3d - m_centerOffset;
     QVector3D rel(local.x()-cx, local.y()-cy, local.z()-cz);
     float depth = QVector3D::dotProduct(rel, fwd);
-    if (depth <= 0.0f) return {0, 0, -1};
+    const float nearPlane = std::max(1e-5f, static_cast<float>(m_camDist) * 1e-3f);
+    if (depth <= nearPlane) return {0, 0, -1};
 
     const float focal = (float)(m_camDist * 1.732);
     const float scale = std::min(w(), h()) * 0.45f / (float)m_camDist;
@@ -258,9 +259,10 @@ void SolarItem::drawSaturnRings(QPainter &p, const QVector3D &satPos3d,
     float tiltFactor  = std::abs(QVector3D::dotProduct(N, -viewDir));
     if (tiltFactor < 0.04f) return;
 
-    QVector3D spN = project(satPos3d + 1.0f * N);
+    const float poleStep = std::min(1.0f, std::max(1e-4f, static_cast<float>(m_camDist) * 0.05f));
+    QVector3D spN = project(satPos3d + poleStep * N);
     bool negated   = false;
-    if (spN.z() <= 0.0f) { spN = project(satPos3d - 1.0f * N); negated = true; }
+    if (spN.z() <= 0.0f) { spN = project(satPos3d - poleStep * N); negated = true; }
 
     QPointF poleDir(0.0, 1.0);
     if (spN.z() > 0.0f) {
@@ -290,7 +292,7 @@ void SolarItem::drawSaturnRings(QPainter &p, const QVector3D &satPos3d,
 
     float ch = rAout * 4.0f;
     QPainterPath clip;
-    if (frontHalf == poleTowardCam)
+    if (frontHalf != poleTowardCam)
         clip.addRect((double)-ch, (double)-ch, (double)(2*ch), (double)ch);
     else
         clip.addRect((double)-ch, 0.0,         (double)(2*ch), (double)ch);
@@ -366,10 +368,17 @@ void SolarItem::drawRotationAxis(QPainter &p, int idx, double jd) const
     if (sp3.z() <= 0) return;
     const QPointF sc(sp3.x(), sp3.y());
 
-    const QVector3D poleScr3 = project(pos + planet.poleEcl);
+    const float poleStep = std::min(1.0f, std::max(1e-4f, static_cast<float>(m_camDist) * 0.05f));
+    QVector3D poleScr3 = project(pos + poleStep * planet.poleEcl);
+    bool axisNegated = false;
+    if (poleScr3.z() <= 0) {
+        poleScr3 = project(pos - poleStep * planet.poleEcl);
+        axisNegated = true;
+    }
     QPointF axDir(0.0, -1.0);
     if (poleScr3.z() > 0) {
-        const QPointF d(poleScr3.x() - sc.x(), poleScr3.y() - sc.y());
+        QPointF d(poleScr3.x() - sc.x(), poleScr3.y() - sc.y());
+        if (axisNegated) d = -d;
         const double len = std::hypot(d.x(), d.y());
         if (len > 0.5) axDir = d / len;
     }
@@ -434,10 +443,9 @@ void SolarItem::drawInfoPanel(QPainter &p, int idx, double jd) const
     float distEarth = (pos - earth).length();
 
     const double a = planet.elem.a0;
-    double period  = std::pow(a, 1.5);
-    double speed   = 29.783 * std::sqrt(2.0/distSun - 1.0/a);
 
     // 画面幅に応じてパネル幅を調整（スマートフォン対応）
+    if (w() <= 20 || h() <= 0) return;
     const int PW = std::min(230, w() - 20);
     const int PH = 240;
     const int PX = w() - PW - 10;
@@ -483,6 +491,10 @@ void SolarItem::drawInfoPanel(QPainter &p, int idx, double jd) const
             bool isCenter = !isDwarf && (idx == m_centerBody);
             row("中心からの距離", isCenter ? "—" : QString("%1 AU").arg(distCenter,0,'f',3));
         }
+        const double period = std::pow(a, 1.5);
+        const double visViva = (distSun > 1e-9 && a > 1e-9)
+            ? std::max(0.0, 2.0 / distSun - 1.0 / a) : 0.0;
+        const double speed  = 29.783 * std::sqrt(visViva);
         bool isEarth = !isDwarf && (idx == 2);
         row("公転周期",  isEarth ? "365.25 日" : QString("%1 年").arg(period,0,'f',2));
         row("軌道速度",  QString("%1 km/s").arg(speed,0,'f',1));
@@ -668,68 +680,63 @@ void SolarItem::paint(QPainter *painter)
         }
     }
 
-    const QVector3D sunScrn  = project({0, 0, 0});
-    const float     sunDepth = (sunScrn.z() > 0) ? sunScrn.z() : 0.0f;
-    auto behindSun = [&](float depth) -> bool {
-        return sunDepth > 0.0f && depth > 0.0f && depth > sunDepth;
-    };
+    const QVector3D sunScrn = project({0, 0, 0});
     auto depthOf = [&](const QVector3D &worldPos) -> float {
         QVector3D sp = project(worldPos);
         return sp.z() > 0 ? sp.z() : -1.0f;
     };
 
-    QVector<QVector3D> pPos(planets.size());
-    QVector<float>     pDepth(planets.size());
-    QVector<int>       pOrder(planets.size());
-    for (int i = 0; i < planets.size(); ++i) {
-        pPos[i]   = calcHelioEcliptic(planets[i].elem, jd);
-        pDepth[i] = depthOf(pPos[i]);
-        pOrder[i] = i;
-    }
-    std::sort(pOrder.begin(), pOrder.end(), [&](int a, int b) {
-        return pDepth[a] > pDepth[b];
-    });
+    enum class BodyKind { Sun, Planet, Dwarf, Satellite };
+    struct RenderBody {
+        BodyKind kind;
+        int      index;
+        float    depth;
+    };
 
     QVector<QVector3D> dPos(dwarfs.size());
-    QVector<float>     dDepth(dwarfs.size());
-    QVector<int>       dOrder(dwarfs.size());
-    for (int i = 0; i < dwarfs.size(); ++i) {
-        dPos[i]   = calcHelioEcliptic(dwarfs[i].elem, jd);
-        dDepth[i] = depthOf(dPos[i]);
-        dOrder[i] = i;
-    }
-    if (m_showDwarfPlanets) {
-        std::sort(dOrder.begin(), dOrder.end(), [&](int a, int b) {
-            return dDepth[a] > dDepth[b];
-        });
-    }
-
     const auto &sats   = getSatellites();
     const int   satOff = planets.size() + dwarfs.size();
     QVector<QVector3D> sPos(sats.size());
-    QVector<float>     sDepth(sats.size(), -1.0f);
-    QVector<bool>      sVis(sats.size(), false);
-    QVector<int>       sOrder(sats.size());
-    for (int i = 0; i < sats.size(); ++i) {
-        const bool moonCase = (sats[i].parentIdx == 2) && (m_camDist < 3.0);
-        const bool caseA    = (sats[i].parentIdx != 2) && (m_centerBody == sats[i].parentIdx);
-        sVis[i]   = moonCase || caseA;
-        sOrder[i] = i;
-        if (sVis[i]) {
-            QVector3D pp = calcHelioEcliptic(planets[sats[i].parentIdx].elem, jd);
-            sPos[i]   = pp + calcHelioEcliptic(sats[i].info.elem, jd);
-            sDepth[i] = depthOf(sPos[i]);
+
+    QVector<RenderBody> renderList;
+    renderList.reserve(1 + planets.size() + dwarfs.size() + sats.size());
+
+    if (sunScrn.z() > 0)
+        renderList.append({BodyKind::Sun, -1, sunScrn.z()});
+
+    for (int i = 0; i < planets.size(); ++i) {
+        const float d = depthOf(calcHelioEcliptic(planets[i].elem, jd));
+        if (d > 0) renderList.append({BodyKind::Planet, i, d});
+    }
+
+    if (m_showDwarfPlanets) {
+        for (int i = 0; i < dwarfs.size(); ++i) {
+            dPos[i] = calcHelioEcliptic(dwarfs[i].elem, jd);
+            const float d = depthOf(dPos[i]);
+            if (d > 0) renderList.append({BodyKind::Dwarf, i, d});
         }
     }
+
     if (m_showSatellites) {
-        std::sort(sOrder.begin(), sOrder.end(), [&](int a, int b) {
-            return sDepth[a] > sDepth[b];
-        });
+        for (int i = 0; i < sats.size(); ++i) {
+            const bool moonCase = (sats[i].parentIdx == 2) && (m_camDist < 3.0);
+            const bool caseA    = (sats[i].parentIdx != 2) && (m_centerBody == sats[i].parentIdx);
+            if (!moonCase && !caseA) continue;
+            QVector3D pp = calcHelioEcliptic(planets[sats[i].parentIdx].elem, jd);
+            sPos[i] = pp + calcHelioEcliptic(sats[i].info.elem, jd);
+            const float d = depthOf(sPos[i]);
+            if (d > 0) renderList.append({BodyKind::Satellite, i, d});
+        }
     }
 
-    for (int pass = 0; pass < 2; ++pass) {
+    // 太陽・惑星・矮小惑星・衛星を横断して遠い順（降順）に単一パス描画
+    std::sort(renderList.begin(), renderList.end(), [](const RenderBody &a, const RenderBody &b) {
+        return a.depth > b.depth;
+    });
 
-        if (pass == 1 && sunScrn.z() > 0) {
+    for (const RenderBody &rb : renderList) {
+        switch (rb.kind) {
+        case BodyKind::Sun: {
             const float r = 7.0f;
             QRadialGradient g(sunScrn.x(), sunScrn.y(), r*2.8);
             g.setColorAt(0.0, QColor(255,255,180,220));
@@ -739,70 +746,63 @@ void SolarItem::paint(QPainter *painter)
             p.drawEllipse(QPointF(sunScrn.x(),sunScrn.y()), r*2.8, r*2.8);
             p.setBrush(QColor(255,240,80));
             p.drawEllipse(QPointF(sunScrn.x(),sunScrn.y()), r, r);
+            break;
         }
-
-        const bool drawBehind = (pass == 0);
-
-        for (int i : pOrder) {
-            if (behindSun(pDepth[i]) == drawBehind)
-                drawPlanet(p, i, jd, showLabel[i]);
-        }
-
-        if (m_showDwarfPlanets) {
-            for (int i : dOrder) {
-                if (behindSun(dDepth[i]) != drawBehind) continue;
-                QVector3D sp3 = project(dPos[i]);
-                if (sp3.z() <= 0) continue;
-                QPointF sc(sp3.x(), sp3.y());
-                float r = (float)dwarfs[i].radius;
-                QRadialGradient glow(sc, r*2.8);
-                QColor gc = dwarfs[i].color; gc.setAlpha(70);
-                glow.setColorAt(0.0, gc); glow.setColorAt(1.0, Qt::transparent);
-                p.setBrush(glow); p.setPen(Qt::NoPen);
-                p.drawEllipse(sc, r*2.8, r*2.8);
-                p.setBrush(dwarfs[i].color);
-                p.setPen(QPen(dwarfs[i].color.lighter(150), 0.5));
-                p.drawEllipse(sc, r, r);
-                if (m_selectedPlanet == planets.size() + i) {
-                    p.setBrush(Qt::NoBrush);
-                    p.setPen(QPen(dwarfs[i].color.lighter(200), 1.5, Qt::DashLine));
-                    p.drawEllipse(sc, r*3.2, r*3.2);
-                }
-                if (showDwarfLabel[i]) {
-                    p.setPen(dwarfs[i].color.lighter(190));
-                    p.setFont(QFont("Arial", 9));
-                    p.drawText(QPointF(sc.x()+r+3, sc.y()+4), dwarfs[i].name);
-                }
+        case BodyKind::Planet:
+            drawPlanet(p, rb.index, jd, showLabel[rb.index]);
+            break;
+        case BodyKind::Dwarf: {
+            const int i = rb.index;
+            QVector3D sp3 = project(dPos[i]);
+            if (sp3.z() <= 0) break;
+            QPointF sc(sp3.x(), sp3.y());
+            float r = (float)dwarfs[i].radius;
+            QRadialGradient glow(sc, r*2.8);
+            QColor gc = dwarfs[i].color; gc.setAlpha(70);
+            glow.setColorAt(0.0, gc); glow.setColorAt(1.0, Qt::transparent);
+            p.setBrush(glow); p.setPen(Qt::NoPen);
+            p.drawEllipse(sc, r*2.8, r*2.8);
+            p.setBrush(dwarfs[i].color);
+            p.setPen(QPen(dwarfs[i].color.lighter(150), 0.5));
+            p.drawEllipse(sc, r, r);
+            if (m_selectedPlanet == planets.size() + i) {
+                p.setBrush(Qt::NoBrush);
+                p.setPen(QPen(dwarfs[i].color.lighter(200), 1.5, Qt::DashLine));
+                p.drawEllipse(sc, r*3.2, r*3.2);
             }
-        }
-
-        if (m_showSatellites) {
-            for (int i : sOrder) {
-                if (!sVis[i]) continue;
-                if (behindSun(sDepth[i]) != drawBehind) continue;
-                QVector3D sp = project(sPos[i]);
-                if (sp.z() <= 0) continue;
-                QPointF sc(sp.x(), sp.y());
-                float r = (float)sats[i].info.radius;
-                QRadialGradient glow(sc, r*2.8);
-                QColor gc = sats[i].info.color; gc.setAlpha(70);
-                glow.setColorAt(0.0, gc); glow.setColorAt(1.0, Qt::transparent);
-                p.setBrush(glow); p.setPen(Qt::NoPen);
-                p.drawEllipse(sc, r*2.8, r*2.8);
-                p.setBrush(sats[i].info.color);
-                p.setPen(QPen(sats[i].info.color.lighter(150), 0.5));
-                p.drawEllipse(sc, r, r);
-                if (m_selectedPlanet == satOff + i) {
-                    p.setBrush(Qt::NoBrush);
-                    p.setPen(QPen(sats[i].info.color.lighter(200), 1.5, Qt::DashLine));
-                    p.drawEllipse(sc, r*3.2, r*3.2);
-                }
-                if (showSatLabel.value(i, false)) {
-                    p.setPen(sats[i].info.color.lighter(190));
-                    p.setFont(QFont("Arial", 9));
-                    p.drawText(QPointF(sc.x()+r+3, sc.y()+4), sats[i].info.name);
-                }
+            if (showDwarfLabel[i]) {
+                p.setPen(dwarfs[i].color.lighter(190));
+                p.setFont(QFont("Arial", 9));
+                p.drawText(QPointF(sc.x()+r+3, sc.y()+4), dwarfs[i].name);
             }
+            break;
+        }
+        case BodyKind::Satellite: {
+            const int i = rb.index;
+            QVector3D sp = project(sPos[i]);
+            if (sp.z() <= 0) break;
+            QPointF sc(sp.x(), sp.y());
+            float r = (float)sats[i].info.radius;
+            QRadialGradient glow(sc, r*2.8);
+            QColor gc = sats[i].info.color; gc.setAlpha(70);
+            glow.setColorAt(0.0, gc); glow.setColorAt(1.0, Qt::transparent);
+            p.setBrush(glow); p.setPen(Qt::NoPen);
+            p.drawEllipse(sc, r*2.8, r*2.8);
+            p.setBrush(sats[i].info.color);
+            p.setPen(QPen(sats[i].info.color.lighter(150), 0.5));
+            p.drawEllipse(sc, r, r);
+            if (m_selectedPlanet == satOff + i) {
+                p.setBrush(Qt::NoBrush);
+                p.setPen(QPen(sats[i].info.color.lighter(200), 1.5, Qt::DashLine));
+                p.drawEllipse(sc, r*3.2, r*3.2);
+            }
+            if (showSatLabel.value(i, false)) {
+                p.setPen(sats[i].info.color.lighter(190));
+                p.setFont(QFont("Arial", 9));
+                p.drawText(QPointF(sc.x()+r+3, sc.y()+4), sats[i].info.name);
+            }
+            break;
+        }
         }
     }
 
