@@ -60,6 +60,8 @@ void MainWindow::buildUi()
     m_dtEdit->setDisplayFormat("yyyy-MM-dd  hh:mm");
 #if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0)
     m_dtEdit->setTimeZone(QTimeZone::UTC);
+#else
+    m_dtEdit->setTimeSpec(Qt::UTC);
 #endif
     m_dtEdit->setMinimumDateTime(QDateTime(QDate(1800,  1,  1), QTime(0,  0), Qt::UTC));
     m_dtEdit->setMaximumDateTime(QDateTime(QDate(2050, 12, 31), QTime(23, 59), Qt::UTC));
@@ -402,7 +404,9 @@ void MainWindow::onShowEvents()
     m_eventDlg = dlg;
     dlg->setWindowTitle("天文イベント");
     dlg->setAttribute(Qt::WA_DeleteOnClose);
-    dlg->resize(530, 500);
+    const int dlgW = std::min(530, std::max(300, width() - 16));
+    const int dlgH = std::min(500, std::max(320, height() - 24));
+    dlg->resize(dlgW, dlgH);
     dlg->setStyleSheet(R"(
         QWidget { background:#1e1e2e; color:#ddd; }
         QTableWidget { background:#1a1a2a; gridline-color:#333;
@@ -453,8 +457,8 @@ void MainWindow::onShowEvents()
     auto *actVLayout = new QVBoxLayout(actGroup);
     actVLayout->setSpacing(4);
 
-    // 1行目: 既存の動作チェックボックス
-    auto *actRow1 = new QHBoxLayout();
+    // 1行目: 既存の動作チェックボックス（狭い画面でも折り返せるよう FlowLayout を使用）
+    auto *actRow1 = new FlowLayout(nullptr, 0, 12, 4);
     auto *centerSunCb = new QCheckBox("中心を太陽に戻す", actGroup);
     centerSunCb->setChecked(true);
     auto *zoomCb = new QCheckBox("ズームを自動調整", actGroup);
@@ -465,13 +469,9 @@ void MainWindow::onShowEvents()
     sunLockCb->setChecked(true);
     connect(centerSunCb, &QCheckBox::toggled, zoomCb, &QCheckBox::setEnabled);
     actRow1->addWidget(centerSunCb);
-    actRow1->addSpacing(12);
     actRow1->addWidget(zoomCb);
-    actRow1->addSpacing(12);
     actRow1->addWidget(topViewCb);
-    actRow1->addSpacing(12);
     actRow1->addWidget(sunLockCb);
-    actRow1->addStretch();
     actVLayout->addLayout(actRow1);
 
     // 2行目: 矮小惑星イベント専用
@@ -506,7 +506,7 @@ void MainWindow::onShowEvents()
             qint64((jd - 2440587.5) * 86400000.0), Qt::UTC));
         m_suppressEventRefresh = false;
 
-        if (zoomCb->isChecked()) {
+        if (zoomCb->isEnabled() && zoomCb->isChecked()) {
             const double a0 = isDwarf
                 ? getDwarfPlanets()[bodyIdx - pCnt].elem.a0
                 : getPlanets()[bodyIdx].elem.a0;
