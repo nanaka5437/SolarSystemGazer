@@ -32,8 +32,27 @@ void SolarItem::setDateTime(const QDateTime &dt)
     emit dateTimeChanged();
 }
 
+void SolarItem::setTopInset(double inset)
+{
+    const double v = std::max(0.0, inset);
+    if (qFuzzyCompare(m_topInset + 1.0, v + 1.0)) return;
+    m_topInset = v;
+    update();
+    emit insetsChanged();
+}
+
+void SolarItem::setBottomInset(double inset)
+{
+    const double v = std::max(0.0, inset);
+    if (qFuzzyCompare(m_bottomInset + 1.0, v + 1.0)) return;
+    m_bottomInset = v;
+    update();
+    emit insetsChanged();
+}
+
 void SolarItem::setCenterBody(int idx)
 {
+    if (m_centerBody == idx) return;
     m_centerBody = idx;
     if (idx >= 0) {
         const double a = getPlanets()[idx].elem.a0;
@@ -94,6 +113,7 @@ void SolarItem::setShowSatellites(bool show)
 
 void SolarItem::setDirLock(DirLock mode)
 {
+    if (m_dirLock == mode) return;
     m_dirLock = mode;
     if (mode == DirLock::SunBack) {
         m_camLat = 3.0;
@@ -441,7 +461,7 @@ void SolarItem::drawInfoPanel(QPainter &p, int idx, double jd) const
     const int PW = std::min(230, w() - 20);
     const int PH = 240;
     const int PX = w() - PW - 10;
-    const int PY = 48;
+    const int PY = qRound(m_topInset) + 8;
 
     p.setBrush(QColor(15,20,45,215));
     p.setPen(QPen(planet.color.lighter(140), 1.5));
@@ -815,21 +835,22 @@ void SolarItem::paint(QPainter *painter)
     // 横画面では操作UIを出さず惑星表示のみにするため、テキストオーバーレイを省略する
     const bool landscape = w() > h();
 
-    // ステータステキスト（上部左）
+    // ステータステキスト（上部左 — topBar 領域を避け、重複する日時は topBar に任せる）
     if (!landscape) {
+        const int topY = qRound(m_topInset);
+        const int botY = qRound(m_bottomInset);
         p.setPen(QColor(150,155,165));
         p.setFont(QFont("Arial", 9));
-        p.drawText(8, 18, m_dateTime.toString("yyyy-MM-dd  hh:mm  UTC"));
         const QString centerName = (m_centerBody < 0)
             ? "太陽" : getPlanets()[m_centerBody].name;
         const QString sunLockTag = (m_dirLock == DirLock::SunFront) ? "   [前面=太陽]"
                                  : (m_dirLock == DirLock::SunBack)  ? "   [背面=太陽]"
                                  : "";
-        p.drawText(8, 34, QString("中心: %1   距離 %2 AU   仰角 %3°%4")
+        p.drawText(8, topY + 18, QString("中心: %1   距離 %2 AU   仰角 %3°%4")
                    .arg(centerName).arg(m_camDist,0,'f',1).arg(m_camLat,0,'f',1).arg(sunLockTag));
 
-        // ヒント（下部）— モバイル向けテキスト
-        p.drawText(8, h()-8, "タッチ: 視点回転   ピンチ: ズーム   タップ: 天体情報");
+        // ヒント（下部 — bottomBar 領域を避けて配置）
+        p.drawText(8, h() - botY - 8, "タッチ: 視点回転   ピンチ: ズーム   タップ: 天体情報");
     }
 
     // 距離スケールバー（右下）
@@ -850,7 +871,7 @@ void SolarItem::paint(QPainter *painter)
             if (diff < bestDiff) { bestDiff = diff; scaleAU = v; }
         }
         const float barPx = (float)scaleAU * pxPerAU;
-        const int   by    = h() - 24;
+        const int   by    = h() - qRound(m_bottomInset) - 24;
         const int   bx    = w() - (int)barPx - 24;
 
         p.setPen(QPen(QColor(150, 155, 165), 1.5f));

@@ -20,6 +20,8 @@ class SolarItem : public QQuickPaintedItem
     Q_PROPERTY(double    camLat           READ camLat                                     NOTIFY cameraChanged)
     Q_PROPERTY(double    camDist          READ camDist                                    NOTIFY cameraChanged)
     Q_PROPERTY(QDateTime dateTime         READ dateTime         WRITE setDateTime         NOTIFY dateTimeChanged)
+    Q_PROPERTY(double    topInset         READ topInset         WRITE setTopInset         NOTIFY insetsChanged)
+    Q_PROPERTY(double    bottomInset      READ bottomInset      WRITE setBottomInset      NOTIFY insetsChanged)
 
 public:
     enum class DirLock { None, SunFront, SunBack };
@@ -39,6 +41,8 @@ public:
     double    camLat()           const { return m_camLat; }
     double    camDist()          const { return m_camDist; }
     QDateTime dateTime()         const { return m_dateTime; }
+    double    topInset()         const { return m_topInset; }
+    double    bottomInset()      const { return m_bottomInset; }
 
     void setShowLabels(bool show);
     void setShowDwarfPlanets(bool show);
@@ -47,6 +51,8 @@ public:
     void setDirLock(DirLock mode);
     void setDirLockInt(int v) { setDirLock((DirLock)v); }
     void setDateTime(const QDateTime &dt);
+    void setTopInset(double inset);
+    void setBottomInset(double inset);
 
     Q_INVOKABLE void setCamera(double lon, double lat);
     Q_INVOKABLE void setCameraDistance(double dist);
@@ -67,6 +73,7 @@ signals:
     void dirLockChanged();
     void cameraChanged();
     void dateTimeChanged();
+    void insetsChanged();
 
 private:
     int w() const { return qRound(width()); }
@@ -92,6 +99,8 @@ private:
     int       m_centerBody       = -1;
     int       m_selectedPlanet   = -1;
     QVector3D m_centerOffset;
+    double    m_topInset         = 0.0;
+    double    m_bottomInset      = 0.0;
 
     bool   m_trailActive  = false;
     double m_trailStartJD = 0.0;

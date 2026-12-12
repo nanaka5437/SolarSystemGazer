@@ -63,9 +63,25 @@ ApplicationWindow {
         property real camDist: 50.0
     }
 
+    property bool settingsReady: false
+
+    function formatUtcDateTime(d) {
+        if (!d || isNaN(d.getTime())) return ""
+        function p2(n) { return (n < 10 ? "0" : "") + n }
+        return d.getUTCFullYear() + "-" + p2(d.getUTCMonth() + 1) + "-" + p2(d.getUTCDate())
+             + "  " + p2(d.getUTCHours()) + ":" + p2(d.getUTCMinutes()) + "  UTC"
+    }
+
+    function currentSpeedSecs() {
+        var idx = speedCombo.currentIndex
+        if (idx < 0 || idx >= root.speedSecs.length) idx = 3
+        return root.speedSecs[idx]
+    }
+
     Connections {
         target: solarView
         function onCameraChanged() {
+            if (!root.settingsReady) return
             appSettings.camLon  = solarView.camLon
             appSettings.camLat  = solarView.camLat
             appSettings.camDist = solarView.camDist
@@ -84,9 +100,12 @@ ApplicationWindow {
     }
 
     Component.onCompleted: {
+        var savedLon  = appSettings.camLon
+        var savedLat  = appSettings.camLat
         var savedDist = appSettings.camDist
-        solarView.setCamera(appSettings.camLon, appSettings.camLat)
+        solarView.setCamera(savedLon, savedLat)
         solarView.setCameraDistance(savedDist)
+        root.settingsReady = true
     }
 
     // ─── ボタンアイコン描画関数 ───────────────────────────────────────
@@ -205,6 +224,8 @@ ApplicationWindow {
     SolarItem {
         id: solarView
         anchors.fill: parent
+        topInset: root.isPortrait ? topBar.height : root.safeTopMargin
+        bottomInset: root.isPortrait ? bottomBar.height : root.safeBottomMargin
 
         DragHandler {
             id: drag
@@ -226,17 +247,23 @@ ApplicationWindow {
             id: pinch
             target: null
             property real lastScale: 1.0
-            onActiveChanged: { if (active) lastScale = activeScale }
+            onActiveChanged: { lastScale = active ? activeScale : 1.0 }
             onActiveScaleChanged: {
+                if (!active || lastScale <= 0) return
                 solarView.pinchZoom(activeScale / lastScale)
                 lastScale = activeScale
             }
         }
 
         TapHandler {
+            id: tapHandler
             onTapped: (eventPoint) => solarView.tap(eventPoint.position.x,
                                                      eventPoint.position.y)
-            onLongPressed: if (root.isPortrait) contextMenu.open()
+            onLongPressed: {
+                if (root.isPortrait)
+                    contextMenu.popup(tapHandler.point.position.x,
+                                      tapHandler.point.position.y)
+            }
         }
     }
 
@@ -254,7 +281,7 @@ ApplicationWindow {
             spacing: 8
 
             Label {
-                text: Qt.formatDateTime(solarView.dateTime, "yyyy-MM-dd  hh:mm")
+                text: root.formatUtcDateTime(solarView.dateTime)
                 color: "#dddddd"
                 font.pixelSize: 13
                 font.family: "monospace"
@@ -463,7 +490,7 @@ ApplicationWindow {
         interval: 50
         repeat: true
         onTriggered: {
-            var secs  = root.speedSecs[speedCombo.currentIndex]
+            var secs  = root.currentSpeedSecs()
             var newMs = solarView.dateTime.getTime() + secs * 1000
             if (newMs > root.maxDateMs) {
                 var range = root.maxDateMs - root.minDateMs
@@ -475,7 +502,7 @@ ApplicationWindow {
 
     // ─── コマ送りヘルパー ────────────────────────────────────────────
     function stepBy(dir) {
-        var secs  = root.speedSecs[speedCombo.currentIndex] * dir
+        var secs  = root.currentSpeedSecs() * dir
         var newMs = clampDateMs(solarView.dateTime.getTime() + secs * 1000)
         solarView.dateTime = (new Date(newMs))
         solarView.clearTrails()
@@ -495,13 +522,21 @@ ApplicationWindow {
 
         function pad2(n) { return (n < 10 ? "0" : "") + n }
 
+        onDaysInMonthChanged: {
+            if (dayTumbler.currentIndex >= daysInMonth)
+                dayTumbler.currentIndex = daysInMonth - 1
+        }
+
         onAboutToShow: {
             var d = solarView.dateTime
-            yearTumbler.currentIndex   = d.getUTCFullYear() - 1800
+            var targetDay = d.getUTCDate() - 1
+            yearTumbler.currentIndex   = Math.max(0, Math.min(250, d.getUTCFullYear() - 1800))
             monthTumbler.currentIndex  = d.getUTCMonth()
-            dayTumbler.currentIndex    = d.getUTCDate() - 1
             hourTumbler.currentIndex   = d.getUTCHours()
             minuteTumbler.currentIndex = d.getUTCMinutes()
+            Qt.callLater(function() {
+                dayTumbler.currentIndex = Math.max(0, Math.min(targetDay, daysInMonth - 1))
+            })
         }
 
         component DateTumbler: Tumbler {
@@ -611,7 +646,7 @@ ApplicationWindow {
         background: Rectangle { color: "#1e1e2e" }
 
         ScrollView {
-            anchors { fill: parent; topMargin: 8 }
+            anchors { fill: parent; topMargin: 8 + root.safeTopMargin; bottomMargin: root.safeBottomMargin }
             contentWidth: availableWidth
 
             Column {
@@ -723,12 +758,12 @@ ApplicationWindow {
         edge: Qt.BottomEdge
 
         background: Rectangle { color: "#1e1e2e" }
+        onOpened: eventList.refresh()
 
         EventListSheet {
             id: eventList
-            anchors.fill: parent
+            anchors { fill: parent; bottomMargin: root.safeBottomMargin }
             solarViewRef: solarView
-            speedComboRef: speedCombo
             onJumpRequested: (jd, eventType, a0, isDwarf) => {
                 var ms = (jd - 2440587.5) * 86400000.0
                 if (optCenterSun)

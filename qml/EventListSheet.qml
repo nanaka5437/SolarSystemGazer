@@ -7,7 +7,6 @@ Item {
     id: root
 
     required property var solarViewRef
-    required property var speedComboRef
 
     signal jumpRequested(real jd, string eventType, real a0, bool isDwarf)
 
@@ -65,17 +64,14 @@ Item {
         events = bridge.computeEvents(startJd, Math.min(startJd + 365.25 * 2, maxJd), includeDwarfs)
     }
 
-    Component.onCompleted: refresh()
-    onSolarViewRefChanged: refresh()
-
-    Column {
+    ColumnLayout {
         anchors.fill: parent
         spacing: 0
 
         // ─── ヘッダー ───────────────────────────────────────────────
         Rectangle {
-            width: parent.width
-            height: 48
+            Layout.fillWidth: true
+            Layout.preferredHeight: 48
             color: "#252535"
 
             RowLayout {
@@ -109,12 +105,13 @@ Item {
 
         // ─── ジャンプ時の動作オプション ─────────────────────────────
         Rectangle {
-            width: parent.width
-            height: 84
+            Layout.fillWidth: true
+            Layout.preferredHeight: optionsFlow.implicitHeight + 8
             color: "#1f1f30"
 
             Flow {
-                anchors { fill: parent; leftMargin: 12; rightMargin: 12; topMargin: 2 }
+                id: optionsFlow
+                anchors { left: parent.left; right: parent.right; top: parent.top; leftMargin: 12; rightMargin: 12; topMargin: 4 }
                 spacing: 2
 
                 Label {
@@ -145,8 +142,8 @@ Item {
 
         // ─── テーブルヘッダー ────────────────────────────────────────
         Rectangle {
-            width: parent.width
-            height: 32
+            Layout.fillWidth: true
+            Layout.preferredHeight: 32
             color: "#2a2a3e"
 
             Row {
@@ -162,8 +159,8 @@ Item {
         // ─── イベントリスト ──────────────────────────────────────────
         ListView {
             id: listView
-            width: parent.width
-            height: root.height - 48 - 84 - 32
+            Layout.fillWidth: true
+            Layout.fillHeight: true
             clip: true
             model: root.events
 
@@ -173,7 +170,7 @@ Item {
                 color: index % 2 === 0 ? "#1a1a2a" : "#222238"
 
                 Row {
-                    anchors { fill: parent; leftMargin: 4 }
+                    anchors.fill: parent
 
                     EventCell {
                         text: modelData.dateStr
