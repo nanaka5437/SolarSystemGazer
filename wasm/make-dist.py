@@ -12,7 +12,6 @@ served stale, and it always points at assets that match it.
 
 import hashlib
 import re
-import shutil
 import sys
 from pathlib import Path
 
@@ -33,9 +32,18 @@ def main(build_dir: str, out_dir: str) -> int:
         print(f"error: missing build output: {', '.join(missing)}", file=sys.stderr)
         return 1
 
-    if out.exists():
-        shutil.rmtree(out)
+    if out.exists() and not out.is_dir():
+        print(f"error: output path is not a directory: {out}", file=sys.stderr)
+        return 1
     out.mkdir(parents=True, exist_ok=True)
+
+    # remove only stale artefacts this script generated earlier; never touch
+    # anything else in out_dir (it may be a user-chosen, non-empty directory)
+    stale = re.compile(rf"^(?:{re.escape(APP)}\.[0-9a-f]{{8}}\.(?:wasm|js)"
+                       rf"|qtloader\.[0-9a-f]{{8}}\.js|index\.html)$")
+    for f in out.iterdir():
+        if f.is_file() and stale.match(f.name):
+            f.unlink()
 
     # ── wasm ───────────────────────────────────────────────────────────────
     wasm = (build / f"{APP}.wasm").read_bytes()
