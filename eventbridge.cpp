@@ -4,7 +4,10 @@
 #include "orbitalcalc.h"
 
 #include <QDateTime>
+#include <QTimeZone>
 #include <QVariantMap>
+#include <cmath>
+#include <limits>
 
 QVariantList EventBridge::computeEvents(double startJd, double endJd, bool includeDwarfs) const
 {
@@ -17,8 +20,18 @@ QVariantList EventBridge::computeEvents(double startJd, double endJd, bool inclu
     result.reserve(raw.size());
 
     for (const auto &ev : raw) {
-        const QDateTime dt = QDateTime::fromMSecsSinceEpoch(
-            qint64((ev.jd - 2440587.5) * 86400000.0), Qt::UTC);
+        const double msDouble = (ev.jd - 2440587.5) * 86400000.0;
+        if (!std::isfinite(msDouble) ||
+            msDouble < static_cast<double>(std::numeric_limits<qint64>::min() / 2) ||
+            msDouble > static_cast<double>(std::numeric_limits<qint64>::max() / 2)) {
+            continue;
+        }
+        const qint64 ms = static_cast<qint64>(std::llround(msDouble));
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
+        const QDateTime dt = QDateTime::fromMSecsSinceEpoch(ms, QTimeZone::utc());
+#else
+        const QDateTime dt = QDateTime::fromMSecsSinceEpoch(ms, Qt::UTC);
+#endif
 
         const QString planetName = (ev.planetIdx < pCnt)
             ? planets[ev.planetIdx].name
