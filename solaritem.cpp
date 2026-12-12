@@ -13,12 +13,37 @@
 static constexpr double DEG2RAD   = M_PI / 180.0;
 static constexpr int    SATURN_IDX = 5;
 
+static QFont uiPixelFont(int px, QFont::Weight weight = QFont::Normal)
+{
+    QFont f;
+    f.setStyleHint(QFont::SansSerif);
+    f.setPixelSize(px);
+    f.setWeight(weight);
+    return f;
+}
+
 SolarItem::SolarItem(QQuickItem *parent)
     : QQuickPaintedItem(parent)
     , m_dateTime(QDateTime::currentDateTimeUtc())
 {
     setFillColor(Qt::black);
-    setRenderTarget(QQuickPaintedItem::FramebufferObject);
+}
+
+bool SolarItem::updateLockedCameraLon()
+{
+    if (m_dirLock == DirLock::None || !m_dateTime.isValid())
+        return false;
+    const auto &planets = getPlanets();
+    const double jd = dateTimeToJD(m_dateTime);
+    const int refIdx = (m_centerBody >= 0 && m_centerBody < planets.size()) ? m_centerBody : 2;
+    const QVector3D ref = calcHelioEcliptic(planets[refIdx].elem, jd);
+    double angle = std::atan2(static_cast<double>(ref.y()), static_cast<double>(ref.x())) * 180.0 / M_PI;
+    if (m_dirLock == DirLock::SunBack)
+        angle += 180.0;
+    if (qFuzzyCompare(m_camLon + 360.0, angle + 360.0))
+        return false;
+    m_camLon = angle;
+    return true;
 }
 
 // ============================================================
@@ -26,11 +51,16 @@ SolarItem::SolarItem(QQuickItem *parent)
 // ============================================================
 void SolarItem::setDateTime(const QDateTime &dt)
 {
+    if (!dt.isValid()) return;
+    if (m_dateTime == dt) return;
     m_dateTime = dt;
-    if (m_centerBody >= 0)
-        m_centerOffset = calcHelioEcliptic(getPlanets()[m_centerBody].elem, dateTimeToJD(dt));
+    const auto &planets = getPlanets();
+    if (m_centerBody >= 0 && m_centerBody < planets.size())
+        m_centerOffset = calcHelioEcliptic(planets[m_centerBody].elem, dateTimeToJD(dt));
+    const bool lonChanged = updateLockedCameraLon();
     update();
     emit dateTimeChanged();
+    if (lonChanged) emit cameraChanged();
 }
 
 void SolarItem::setTopInset(double inset)
@@ -53,16 +83,21 @@ void SolarItem::setBottomInset(double inset)
 
 void SolarItem::setCenterBody(int idx)
 {
+    const auto &planets = getPlanets();
+    if (idx < -1 || idx >= planets.size())
+        idx = -1;
     if (m_centerBody == idx) return;
+
     m_centerBody = idx;
     if (idx >= 0) {
-        const double a = getPlanets()[idx].elem.a0;
+        const double a = planets[idx].elem.a0;
         m_camDist      = qBound(2.5, a * 3.5, 200.0);
-        m_centerOffset = calcHelioEcliptic(getPlanets()[idx].elem, dateTimeToJD(m_dateTime));
+        m_centerOffset = calcHelioEcliptic(planets[idx].elem, dateTimeToJD(m_dateTime));
     } else {
         m_camDist      = 50.0;
         m_centerOffset = {};
     }
+    updateLockedCameraLon();
     if (m_trailActive)
         m_trailStartJD = dateTimeToJD(m_dateTime);
     bool selCleared = false;
@@ -85,15 +120,23 @@ void SolarItem::setCenterBody(int idx)
 
 void SolarItem::setCamera(double lon, double lat)
 {
+    if (!std::isfinite(lon) || !std::isfinite(lat)) return;
+    const double clampedLat = qBound(-89.0, lat, 89.0);
+    if (qFuzzyCompare(m_camLon + 360.0, lon + 360.0) &&
+        qFuzzyCompare(m_camLat + 90.0, clampedLat + 90.0))
+        return;
     m_camLon = lon;
-    m_camLat = qBound(-89.0, lat, 89.0);
+    m_camLat = clampedLat;
     update();
     emit cameraChanged();
 }
 
 void SolarItem::setCameraDistance(double dist)
 {
-    m_camDist = qBound(0.001, dist, 200.0);
+    if (!std::isfinite(dist)) return;
+    const double clamped = qBound(0.001, dist, 200.0);
+    if (qFuzzyCompare(m_camDist, clamped)) return;
+    m_camDist = clamped;
     bool selCleared = false;
     const int satOff = getPlanets().size() + getDwarfPlanets().size();
     if (m_selectedPlanet >= satOff) {
@@ -111,6 +154,7 @@ void SolarItem::setCameraDistance(double dist)
 
 void SolarItem::setShowLabels(bool show)
 {
+    if (m_showLabels == show) return;
     m_showLabels = show;
     update();
     emit showLabelsChanged();
@@ -118,35 +162,49 @@ void SolarItem::setShowLabels(bool show)
 
 void SolarItem::setShowDwarfPlanets(bool show)
 {
+    if (m_showDwarfPlanets == show) return;
     m_showDwarfPlanets = show;
+    bool selCleared = false;
     const int dwarfOff = getPlanets().size();
     const int satOff   = dwarfOff + getDwarfPlanets().size();
-    if (!show && m_selectedPlanet >= dwarfOff && m_selectedPlanet < satOff)
+    if (!show && m_selectedPlanet >= dwarfOff && m_selectedPlanet < satOff) {
         m_selectedPlanet = -1;
+        selCleared = true;
+    }
     update();
     emit showDwarfPlanetsChanged();
+    if (selCleared) emit selectedPlanetChanged();
 }
 
 void SolarItem::setShowSatellites(bool show)
 {
+    if (m_showSatellites == show) return;
     m_showSatellites = show;
+    bool selCleared = false;
     const int satOff = getPlanets().size() + getDwarfPlanets().size();
-    if (!show && m_selectedPlanet >= satOff)
+    if (!show && m_selectedPlanet >= satOff) {
         m_selectedPlanet = -1;
+        selCleared = true;
+    }
     update();
     emit showSatellitesChanged();
+    if (selCleared) emit selectedPlanetChanged();
 }
 
 void SolarItem::setDirLock(DirLock mode)
 {
     if (m_dirLock == mode) return;
     m_dirLock = mode;
-    if (mode == DirLock::SunBack) {
+    bool camChanged = false;
+    if (mode == DirLock::SunBack && !qFuzzyCompare(m_camLat + 90.0, 93.0)) {
         m_camLat = 3.0;
-        emit cameraChanged();   // 緯度変更を通知（バインディング・設定保存のため）
+        camChanged = true;
     }
+    if (updateLockedCameraLon())
+        camChanged = true;
     update();
     emit dirLockChanged();
+    if (camChanged) emit cameraChanged();
 }
 
 void SolarItem::setTrailActive(bool active)
@@ -168,24 +226,31 @@ void SolarItem::clearTrails()
 // ============================================================
 void SolarItem::rotateDelta(double dx, double dy)
 {
-    if (m_dirLock == DirLock::None)
-        m_camLon -= dx * 0.4;
-    m_camLat += dy * 0.4;
-    m_camLat  = qBound(-89.0, m_camLat, 89.0);
+    if (!std::isfinite(dx) || !std::isfinite(dy)) return;
+    const double newLon = (m_dirLock == DirLock::None) ? (m_camLon - dx * 0.4) : m_camLon;
+    const double newLat = qBound(-89.0, m_camLat + dy * 0.4, 89.0);
+    if (qFuzzyCompare(m_camLon + 360.0, newLon + 360.0) &&
+        qFuzzyCompare(m_camLat + 90.0, newLat + 90.0))
+        return;
+    m_camLon = newLon;
+    m_camLat = newLat;
     update();
     emit cameraChanged();
 }
 
 void SolarItem::pinchZoom(double scaleDelta)
 {
-    if (scaleDelta > 0.01)
-        setCameraDistance(m_camDist / scaleDelta);
+    if (!std::isfinite(scaleDelta) || scaleDelta <= 0.01) return;
+    setCameraDistance(m_camDist / scaleDelta);
 }
 
 void SolarItem::tap(double x, double y)
 {
-    int hit = hitTest(x, y, dateTimeToJD(m_dateTime));
-    m_selectedPlanet = (hit == m_selectedPlanet) ? -1 : hit;
+    if (!std::isfinite(x) || !std::isfinite(y)) return;
+    const int hit = hitTest(x, y, dateTimeToJD(m_dateTime));
+    const int nextSel = (hit == m_selectedPlanet) ? -1 : hit;
+    if (nextSel == m_selectedPlanet) return;
+    m_selectedPlanet = nextSel;
     update();
     emit selectedPlanetChanged();
 }
@@ -394,7 +459,7 @@ void SolarItem::drawPlanet(QPainter &p, int idx, double jd, bool showLabel) cons
 
     if (showLabel) {
         p.setPen(planet.color.lighter(190));
-        p.setFont(QFont("Arial", 9));
+        p.setFont(uiPixelFont(12));
         p.drawText(QPointF(sc.x()+r+3, sc.y()+4), planet.name);
     }
 }
@@ -452,7 +517,7 @@ void SolarItem::drawRotationAxis(QPainter &p, int idx, double jd) const
     p.drawPolygon(tip);
 
     p.setPen(axCol);
-    p.setFont(QFont("Arial", 7, QFont::Bold));
+    p.setFont(uiPixelFont(10, QFont::Bold));
     p.drawText(northPt + QPointF(4, -2), "N");
 }
 
@@ -499,7 +564,7 @@ void SolarItem::drawInfoPanel(QPainter &p, int idx, double jd) const
     p.setPen(QPen(planet.color.lighter(140), 1.5));
     p.drawRoundedRect(QRectF(PX,PY,PW,PH), 7, 7);
 
-    p.setFont(QFont("Arial", 10, QFont::Bold));
+    p.setFont(uiPixelFont(13, QFont::Bold));
     p.setPen(planet.color.lighter(170));
     p.drawText(QRectF(PX+10,PY+8,PW-20,22),
                Qt::AlignLeft|Qt::AlignVCenter,
@@ -510,7 +575,7 @@ void SolarItem::drawInfoPanel(QPainter &p, int idx, double jd) const
 
     int y = PY+48;
     auto row = [&](const QString &label, const QString &val) {
-        p.setFont(QFont("Arial", 9));
+        p.setFont(uiPixelFont(12));
         p.setPen(QColor(130,145,175)); p.drawText(PX+12, y, label);
         p.setPen(QColor(215,230,255)); p.drawText(PX+125, y, val);
         const_cast<int&>(y) += 20;
@@ -617,24 +682,14 @@ int SolarItem::hitTest(double x, double y, double jd) const
 // ============================================================
 void SolarItem::paint(QPainter *painter)
 {
+    if (!painter || w() <= 0 || h() <= 0 || !m_dateTime.isValid()) return;
     QPainter &p = *painter;
     p.setRenderHint(QPainter::Antialiasing);
     const double jd = dateTimeToJD(m_dateTime);
     const auto  &planets = getPlanets();
 
-    // 方向固定モード
-    if (m_dirLock != DirLock::None) {
-        const QVector3D ref = (m_centerBody >= 0)
-            ? calcHelioEcliptic(planets[m_centerBody].elem, jd)
-            : calcHelioEcliptic(planets[2].elem, jd);
-        double angle = std::atan2((double)ref.y(), (double)ref.x()) * 180.0 / M_PI;
-        if (m_dirLock == DirLock::SunBack)
-            angle += 180.0;
-        m_camLon = angle;
-    }
-
-    m_centerOffset = (m_centerBody >= 0)
-        ? calcHelioEcliptic(getPlanets()[m_centerBody].elem, jd)
+    m_centerOffset = (m_centerBody >= 0 && m_centerBody < planets.size())
+        ? calcHelioEcliptic(planets[m_centerBody].elem, jd)
         : QVector3D();
 
     // 1. 軌跡
@@ -681,7 +736,7 @@ void SolarItem::paint(QPainter *painter)
     QVector<bool> showDwarfLabel(dwarfs.size(), false);
     QVector<bool> showSatLabel;
     if (m_showLabels) {
-        QFontMetrics fm(QFont("Arial", 9));
+        QFontMetrics fm(uiPixelFont(12));
         QVector<QRectF> usedRects;
 
         auto tryAddLabel = [&](const QVector3D &sp, float r,
@@ -816,7 +871,7 @@ void SolarItem::paint(QPainter *painter)
             }
             if (showDwarfLabel[i]) {
                 p.setPen(dwarfs[i].color.lighter(190));
-                p.setFont(QFont("Arial", 9));
+                p.setFont(uiPixelFont(12));
                 p.drawText(QPointF(sc.x()+r+3, sc.y()+4), dwarfs[i].name);
             }
             break;
@@ -842,7 +897,7 @@ void SolarItem::paint(QPainter *painter)
             }
             if (showSatLabel.value(i, false)) {
                 p.setPen(sats[i].info.color.lighter(190));
-                p.setFont(QFont("Arial", 9));
+                p.setFont(uiPixelFont(12));
                 p.drawText(QPointF(sc.x()+r+3, sc.y()+4), sats[i].info.name);
             }
             break;
@@ -864,7 +919,7 @@ void SolarItem::paint(QPainter *painter)
         const int topY = qRound(m_topInset);
         const int botY = qRound(m_bottomInset);
         p.setPen(QColor(150,155,165));
-        p.setFont(QFont("Arial", 9));
+        p.setFont(uiPixelFont(12));
         const QString centerName = (m_centerBody < 0)
             ? "太陽" : getPlanets()[m_centerBody].name;
         const QString sunLockTag = (m_dirLock == DirLock::SunFront) ? "   [前面=太陽]"
@@ -903,7 +958,7 @@ void SolarItem::paint(QPainter *painter)
         p.drawLine(bx,             by - 4, bx,             by + 4);
         p.drawLine(bx + (int)barPx, by - 4, bx + (int)barPx, by + 4);
 
-        p.setFont(QFont("Arial", 8));
+        p.setFont(uiPixelFont(11));
         p.setPen(QColor(150, 155, 165));
         QString scaleLabel;
         if (scaleAU >= 1.0) {

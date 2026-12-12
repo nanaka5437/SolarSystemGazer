@@ -49,7 +49,7 @@ public:
     void setShowSatellites(bool show);
     void setCenterBody(int idx);
     void setDirLock(DirLock mode);
-    void setDirLockInt(int v) { setDirLock((DirLock)v); }
+    void setDirLockInt(int v) { setDirLock((v >= 0 && v <= 2) ? static_cast<DirLock>(v) : DirLock::None); }
     void setDateTime(const QDateTime &dt);
     void setTopInset(double inset);
     void setBottomInset(double inset);
@@ -89,6 +89,7 @@ private:
     void drawInfoPanel(QPainter &p, int idx, double jd) const;
     void drawRotationAxis(QPainter &p, int idx, double jd) const;
     int  hitTest(double x, double y, double jd) const;
+    bool updateLockedCameraLon();
 
     double    m_camLon = 30.0, m_camLat = 30.0, m_camDist = 50.0;
     QDateTime m_dateTime;
