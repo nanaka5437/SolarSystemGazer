@@ -48,7 +48,7 @@ NASA JPL の軌道要素に基づいて太陽系の惑星配置をリアルタ�
 ## Web 版（Qt for WebAssembly）
 
 デスクトップ版と同じ Qt Widgets アプリを WebAssembly にビルドしたものを GitHub Pages で公開しています：
-**https://nanamitm.github.io/SolarSystemGazer/**
+**https://nanaka5437.github.io/SolarSystemGazer/**
 
 - 機能はデスクトップ版と同じ（「常に最前面に表示」はブラウザでは意味がないためメニューに出ません）
 - 設定はブラウザの `localStorage` に保存されます（5 秒ごとに変化があれば書き込み）

@@ -3,7 +3,7 @@ param(
     [string]$Alias              = "solarsystemgazer",
     [string]$CommonName         = "Solar System Gazer",
     [string]$OrganizationalUnit = "Personal",
-    [string]$Organization       = "nanamitm",
+    [string]$Organization       = "nanaka5437",
     [string]$Country            = "JP",
     [int]   $ValidityDays       = 10950,   # 30 years
     [string]$JavaHome           = ""
