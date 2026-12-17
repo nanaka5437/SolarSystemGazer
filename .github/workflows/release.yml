@@ -364,3 +364,4 @@ jobs:
             SolarSystemGazer-linux-arm64.AppImage
             SolarSystemGazer-android-arm64.apk
           generate_release_notes: true
+# Re-registered after moving to nanaka5437

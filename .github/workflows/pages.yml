@@ -79,3 +79,4 @@ jobs:
 
       - id: deployment
         uses: actions/deploy-pages@v5
+# Re-registered after moving to nanaka5437
