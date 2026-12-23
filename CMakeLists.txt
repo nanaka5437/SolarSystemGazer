@@ -163,6 +163,12 @@ else()
             QT_WASM_INITIAL_MEMORY "64MB"
         )
 
+        # 画像ファイルは読み込まないので、画像形式・アイコン・TLS のプラグインは
+        # リンクしない。リンク時の最適化はサイズ優先にする。
+        qt_import_plugins(SolarSystemGazer
+            EXCLUDE_BY_TYPE imageformats iconengines vectorimageformats tls)
+        target_link_options(SolarSystemGazer PRIVATE -Oz)
+
         foreach(wasm_file index.html)
             configure_file(${CMAKE_CURRENT_SOURCE_DIR}/wasm/${wasm_file}
                            ${CMAKE_CURRENT_BINARY_DIR}/${wasm_file} COPYONLY)
