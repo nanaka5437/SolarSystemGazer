@@ -52,10 +52,10 @@ static double normalizeDeg(double deg)
 }
 
 // 太陽中心黄道座標を計算
-QVector3D calcHelioEcliptic(const OrbitalElements &elem, double jd)
+EclipticPos calcHelioEclipticPrecise(const OrbitalElements &elem, double jd)
 {
     if (!std::isfinite(jd))
-        return QVector3D(0.0f, 0.0f, 0.0f);
+        return {};
 
     // J2000.0 からのユリウス世紀数
     const double T = (jd - 2451545.0) / 36525.0;
@@ -99,9 +99,15 @@ QVector3D calcHelioEcliptic(const OrbitalElements &elem, double jd)
     const double Rx =  sinw * sinI;
     const double Ry =  cosw * sinI;
 
-    const float x = static_cast<float>(Px * xOrb + Py * yOrb);
-    const float y = static_cast<float>(Qx * xOrb + Qy * yOrb);
-    const float z = static_cast<float>(Rx * xOrb + Ry * yOrb);
+    return {Px * xOrb + Py * yOrb,
+            Qx * xOrb + Qy * yOrb,
+            Rx * xOrb + Ry * yOrb};
+}
 
-    return QVector3D(x, y, z);
+QVector3D calcHelioEcliptic(const OrbitalElements &elem, double jd)
+{
+    const EclipticPos p = calcHelioEclipticPrecise(elem, jd);
+    return QVector3D(static_cast<float>(p.x),
+                     static_cast<float>(p.y),
+                     static_cast<float>(p.z));
 }

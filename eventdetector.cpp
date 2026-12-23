@@ -25,25 +25,25 @@ static double calcElongWithEarth(const OrbitalElements &elem, double jd,
 }
 
 // 3次元地心角距離（太陽方向ベクトルと天体方向ベクトルのなす角）を返す [0, 180] 度
+// 最大離角の付近は変化がごく小さく、単精度では頂点の時刻が数時間ずれるため倍精度で計算する
 static double calcElong3D(const OrbitalElements &elem, double jd)
 {
-    const QVector3D earth = calcHelioEcliptic(getPlanets()[2].elem, jd);
-    const QVector3D body  = calcHelioEcliptic(elem, jd);
-    const QVector3D geo   = body - earth;
+    const EclipticPos earth = calcHelioEclipticPrecise(getPlanets()[2].elem, jd);
+    const EclipticPos body  = calcHelioEclipticPrecise(elem, jd);
 
-    const double ex = -static_cast<double>(earth.x());
-    const double ey = -static_cast<double>(earth.y());
-    const double ez = -static_cast<double>(earth.z());
-    const double gx =  static_cast<double>(geo.x());
-    const double gy =  static_cast<double>(geo.y());
-    const double gz =  static_cast<double>(geo.z());
+    const double ex = -earth.x;
+    const double ey = -earth.y;
+    const double ez = -earth.z;
+    const double gx = body.x - earth.x;
+    const double gy = body.y - earth.y;
+    const double gz = body.z - earth.z;
 
-    const double eLen = std::sqrt(ex * ex + ey * ey + ez * ez);
-    const double gLen = std::sqrt(gx * gx + gy * gy + gz * gz);
-    if (eLen <= 0.0 || gLen <= 0.0) return 0.0;
+    const double cx = ey * gz - ez * gy;
+    const double cy = ez * gx - ex * gz;
+    const double cz = ex * gy - ey * gx;
 
-    const double cosPsi = std::clamp((ex * gx + ey * gy + ez * gz) / (eLen * gLen), -1.0, 1.0);
-    return std::acos(cosPsi) * kRadToDeg;
+    return std::atan2(std::sqrt(cx * cx + cy * cy + cz * cz),
+                      ex * gx + ey * gy + ez * gz) * kRadToDeg;
 }
 
 // 黄金分割探索で区間 [jdA, jdB] 上の 3次元最大離角時刻と離角を求める
@@ -139,13 +139,17 @@ QVector<AstroEvent> detectEvents(double startJD, double endJD, bool includeDwarf
     double lSun = 0.0;
     evalEarth(startJD, earth, lSun);
 
-    // 各惑星の直前2ステップの離角と時刻を保持
-    QVector<double> prev2(N, 0.0), prev1(N, 0.0);
+    // 各惑星の直前ステップの黄経差を保持
+    QVector<double> prev1(N, 0.0);
     for (int i = 0; i < N; ++i) {
         if (i == 2) continue;
-        prev2[i] = calcElongWithEarth(planets[i].elem, startJD, earth, lSun);
-        prev1[i] = prev2[i];
+        prev1[i] = calcElongWithEarth(planets[i].elem, startJD, earth, lSun);
     }
+
+    // 内惑星の直前2ステップの3次元離角
+    double elong2[2] = {}, elong1[2] = {};
+    for (int i = 0; i < 2; ++i)
+        elong2[i] = elong1[i] = calcElong3D(planets[i].elem, startJD);
 
     QVector<double> dp1(M, 0.0);
     for (int i = 0; i < M; ++i)
@@ -166,7 +170,6 @@ QVector<AstroEvent> detectEvents(double startJD, double endJD, bool includeDwarf
 
             const double curr = calcElongWithEarth(planets[i].elem, jd, earth, lSun);
             const double prev = prev1[i];
-            const double pp   = prev2[i];
 
             // ─── 合・衝の検出（0° または ±180° の通過） ───────────────
             double jd_ev = 0.0;
@@ -190,19 +193,20 @@ QVector<AstroEvent> detectEvents(double startJD, double endJD, bool includeDwarf
             }
 
             // ─── 内惑星の最大離角検出（3次元角距離で1日未満を精密探索） ──
-            if (isInner(i) && stepCount >= 1) {
-                const double d1 = prev - pp;
-                const double d2 = curr - prev;
-                if (d1 > 0.0 && d2 <= 0.0 && prev > 5.0) {
+            // 探索区間に頂点が必ず入るよう、精密探索と同じ3次元離角の増減で判定する
+            if (isInner(i)) {
+                const double elong = calcElong3D(planets[i].elem, jd);
+                if (stepCount >= 1 && elong1[i] > elong2[i] && elong <= elong1[i]) {
                     const auto [jdBest, degBest] = refineGreatestElong3D(planets[i].elem, prev2JD, jd);
-                    events.append({jdBest, i, EventType::GreatestElongEast, degBest});
-                } else if (d1 < 0.0 && d2 >= 0.0 && prev < -5.0) {
-                    const auto [jdBest, degBest] = refineGreatestElong3D(planets[i].elem, prev2JD, jd);
-                    events.append({jdBest, i, EventType::GreatestElongWest, degBest});
+                    events.append({jdBest, i,
+                        prev > 0.0 ? EventType::GreatestElongEast
+                                   : EventType::GreatestElongWest,
+                        degBest});
                 }
+                elong2[i] = elong1[i];
+                elong1[i] = elong;
             }
 
-            prev2[i] = prev1[i];
             prev1[i] = curr;
         }
 
