@@ -8,20 +8,26 @@
 
 static constexpr double kRadToDeg = 180.0 / 3.14159265358979323846;
 
-// 事前に計算した地球位置・太陽黄経を使って地心黄経差を返す [−180, 180] 度
-static double calcElongWithEarth(const OrbitalElements &elem, double jd,
-                                 const QVector3D &earth, double lSun)
+// 角度差を (−180, 180] 度に正規化
+static double wrapDeg(double deg)
 {
-    const QVector3D body = calcHelioEcliptic(elem, jd);
-    const QVector3D geo  = body - earth;
+    while (deg >  180.0) deg -= 360.0;
+    while (deg <= -180.0) deg += 360.0;
+    return deg;
+}
 
-    const double lBody = std::atan2(static_cast<double>(geo.y()),
-                                    static_cast<double>(geo.x())) * kRadToDeg;
+// 地球から見た太陽の黄経 [度]
+static double sunLongitude(const EclipticPos &earth)
+{
+    return std::atan2(-earth.y, -earth.x) * kRadToDeg;
+}
 
-    double e = lBody - lSun;
-    while (e >  180.0) e -= 360.0;
-    while (e <= -180.0) e += 360.0;
-    return e;
+// 事前に計算した地球位置・太陽黄経を使って地心黄経差を返す (−180, 180] 度
+static double calcElongWithEarth(const OrbitalElements &elem, double jd,
+                                 const EclipticPos &earth, double lSun)
+{
+    const EclipticPos body = calcHelioEclipticPrecise(elem, jd);
+    return wrapDeg(std::atan2(body.y - earth.y, body.x - earth.x) * kRadToDeg - lSun);
 }
 
 // 3次元地心角距離（太陽方向ベクトルと天体方向ベクトルのなす角）を返す [0, 180] 度
@@ -83,34 +89,36 @@ static bool isInner(int idx) { return idx == 0 || idx == 1; }  // 水星・金�
 // 0° 通過 (合) ならば |prev|+|curr| が小さく、±180° 通過 (衝) なら大きい
 static constexpr double CROSS_THRESH = 45.0;
 
-// 1ステップ間の 0° / ±180° 通過を判定し、正確な通過時刻を内挿する
-static bool detectCrossing(double prev, double curr, double prevJD, double dt,
+// 二分探索で区間 [jdA, jdB] 内の黄経差が targetDeg（合: 0°、衝: 180°）になる時刻を求める
+static double refineCrossing(const OrbitalElements &elem, double targetDeg,
+                             double jdA, double jdB)
+{
+    const auto offset = [&](double jd) {
+        const EclipticPos earth = calcHelioEclipticPrecise(getPlanets()[2].elem, jd);
+        return wrapDeg(calcElongWithEarth(elem, jd, earth, sunLongitude(earth)) - targetDeg);
+    };
+
+    const bool startsNegative = offset(jdA) < 0.0;
+    while (jdB - jdA > 1e-5) {
+        const double mid = 0.5 * (jdA + jdB);
+        if ((offset(mid) < 0.0) == startsNegative)
+            jdA = mid;
+        else
+            jdB = mid;
+    }
+    return 0.5 * (jdA + jdB);
+}
+
+// 1ステップ間の 0° / ±180° 通過を判定し、正確な通過時刻を求める
+static bool detectCrossing(const OrbitalElements &elem, double prev, double curr,
+                           double prevJD, double jd,
                            double &jdOut, bool &isConjunctionOut)
 {
     const bool crossed = (prev < 0.0 && curr >= 0.0) || (prev > 0.0 && curr <= 0.0);
     if (!crossed) return false;
 
-    const double sumAbs = std::abs(prev) + std::abs(curr);
-    if (sumAbs <= 0.0) return false;
-
-    if (curr == 0.0) {
-        isConjunctionOut = (std::abs(prev) < CROSS_THRESH);
-        jdOut = prevJD + dt;
-        return true;
-    }
-
-    if (sumAbs < CROSS_THRESH) {
-        isConjunctionOut = true;
-        const double frac = std::abs(prev) / sumAbs;
-        jdOut = prevJD + frac * dt;
-    } else {
-        isConjunctionOut = false;
-        const double dPrev = 180.0 - std::abs(prev);
-        const double dCurr = 180.0 - std::abs(curr);
-        const double denom = dPrev + dCurr;
-        const double frac  = (denom > 0.0) ? (dPrev / denom) : 0.5;
-        jdOut = prevJD + frac * dt;
-    }
+    isConjunctionOut = std::abs(prev) + std::abs(curr) < CROSS_THRESH;
+    jdOut = refineCrossing(elem, isConjunctionOut ? 0.0 : 180.0, prevJD, jd);
     return true;
 }
 
@@ -129,13 +137,12 @@ QVector<AstroEvent> detectEvents(double startJD, double endJD, bool includeDwarf
     const int N         = planets.size();
     const int M         = includeDwarfs ? dwarfs.size() : 0;
 
-    auto evalEarth = [&](double jd, QVector3D &earthOut, double &lSunOut) {
-        earthOut = calcHelioEcliptic(planets[2].elem, jd);
-        lSunOut  = std::atan2(-static_cast<double>(earthOut.y()),
-                              -static_cast<double>(earthOut.x())) * kRadToDeg;
+    auto evalEarth = [&](double jd, EclipticPos &earthOut, double &lSunOut) {
+        earthOut = calcHelioEclipticPrecise(planets[2].elem, jd);
+        lSunOut  = sunLongitude(earthOut);
     };
 
-    QVector3D earth;
+    EclipticPos earth;
     double lSun = 0.0;
     evalEarth(startJD, earth, lSun);
 
@@ -160,8 +167,7 @@ QVector<AstroEvent> detectEvents(double startJD, double endJD, bool includeDwarf
     int stepCount  = 0;
 
     auto processStep = [&](double jd) {
-        const double dt = jd - prev1JD;
-        if (dt <= 0.0) return;
+        if (jd <= prev1JD) return;
 
         evalEarth(jd, earth, lSun);
 
@@ -174,7 +180,7 @@ QVector<AstroEvent> detectEvents(double startJD, double endJD, bool includeDwarf
             // ─── 合・衝の検出（0° または ±180° の通過） ───────────────
             double jd_ev = 0.0;
             bool isConj  = false;
-            if (detectCrossing(prev, curr, prev1JD, dt, jd_ev, isConj)) {
+            if (detectCrossing(planets[i].elem, prev, curr, prev1JD, jd, jd_ev, isConj)) {
                 if (isConj) {
                     if (isInner(i)) {
                         const QVector3D eEv = calcHelioEcliptic(planets[2].elem, jd_ev);
@@ -217,7 +223,7 @@ QVector<AstroEvent> detectEvents(double startJD, double endJD, bool includeDwarf
 
             double jd_ev = 0.0;
             bool isConj  = false;
-            if (detectCrossing(prev, curr, prev1JD, dt, jd_ev, isConj)) {
+            if (detectCrossing(dwarfs[i].elem, prev, curr, prev1JD, jd, jd_ev, isConj)) {
                 events.append({jd_ev, N + i,
                     isConj ? EventType::Conjunction : EventType::Opposition,
                     0.0});
