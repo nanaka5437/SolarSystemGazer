@@ -25,5 +25,16 @@ struct OrbitalElements {
     double da, de, dI, dL, dwbar, dOmega;
 };
 
-// 指定 JD における太陽中心黄道座標 (J2000.0) [AU] を計算
+// 倍精度の3次元座標 [AU]
+struct EclipticPos {
+    double x = 0.0;
+    double y = 0.0;
+    double z = 0.0;
+};
+
+// 指定 JD における太陽中心黄道座標 (J2000.0) [AU] を倍精度で計算
+// 極値の時刻を求めるなど、単精度の丸めが問題になる計算に使う
+EclipticPos calcHelioEclipticPrecise(const OrbitalElements &elem, double jd);
+
+// 同じ座標を描画用の単精度で返す
 QVector3D calcHelioEcliptic(const OrbitalElements &elem, double jd);
